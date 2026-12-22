@@ -61,7 +61,7 @@ def test_edit_undo_save(app, window, demo):
     assert window.save()
     saved = Document.open(demo)
     assert saved.row("SUBCATCHMENTS", "S1")[4] == "80"
-    assert saved.section_text("TITLE") == "Changed\n"
+    assert saved.section_text("TITLE") == "Changed" + saved.eol
     assert not window.isWindowModified()
 
 

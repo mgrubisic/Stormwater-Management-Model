@@ -78,14 +78,15 @@ def test_edit_keeps_comments_quotes_and_optional_values():
     assert document.row("JUNCTIONS", "B") == ["B", "1"]
 
 
-def test_section_text(demo):
-    document = Document.open(demo)
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+def test_section_text(demo, eol):
+    document = Document(demo.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", eol.encode()))
     document.set_section_text("TAGS", "Node J1 upper\n")
     document.set_section_text("TITLE", "New title")
     again = Document(document.data())
-    assert again.section_text("TITLE") == "New title\n"
+    assert again.section_text("TITLE") == "New title" + eol
     assert again.names("JUNCTIONS") == ["J1", "J2", "J3"]
-    assert again.section_text("TAGS") == "Node J1 upper\n"
+    assert again.section_text("TAGS") == "Node J1 upper" + eol
     with pytest.raises(ValueError):
         document.set_section_text("TAGS", "[OPTIONS]")
 
