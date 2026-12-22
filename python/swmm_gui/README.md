@@ -45,10 +45,18 @@ Any graph can also be exported as CSV.
 
 ## Not yet
 
-* Phase 2: drawing and deleting objects, renaming, new models, forms for time series, curves,
-  cross-sections and options.
-* Phase 3: forms for LID, water quality and groundwater, profiles, statistics, calibration
-  data, printing.
+**Phase 2**
+
+1. New models; drawing nodes, links, subcatchments and rain gages on the map; moving and reshaping.
+2. Deleting and renaming. Every reference to the object in the other sections follows, and
+   nothing is deleted that is still in use without a question.
+3. Forms for options, time series, curves, patterns, transects and cross-sections, with their graphs.
+4. Water quality: pollutants, land uses, buildup, washoff, coverages, initial loadings, treatment
+   and pollutant inflows.
+5. LID: controls with their layers, and their use in subcatchments.
+
+**Phase 3**: groundwater, snow, climate, streets and inlets, longitudinal profiles, event statistics,
+observed data, printing.
 
 Until then use the section editor, or EPA's GUI: both programs use the same files.
 
