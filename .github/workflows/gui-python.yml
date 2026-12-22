@@ -57,7 +57,7 @@ jobs:
       env:
         SWMM_REQUIRE_LIB: 1
         SWMM_NRTESTSUITE: ${{ github.workspace }}/nrtestsuite
-      run: python -m pytest python/tests/test_gui_core.py python/tests/test_gui_window.py python/tests/test_gui_editing.py -q -rxXs
+      run: python -m pytest python/tests/test_engine.py python/tests/test_gui_core.py python/tests/test_gui_window.py python/tests/test_gui_editing.py -q -rxXs
     - name: Build the program
       run: python python/build_gui.py engine/bin
     - name: Test the program

@@ -72,6 +72,9 @@
 //   - Fixed double counting of initial water volume in green roof drain mat.
 //   Build 5.2.4
 //   - Fixed test for invalid data in readDrainData function.
+//   Fork mgrubisic/Stormwater-Management-Model (not part of an EPA build):
+//   - Drain control curve initialized to none, so that a LID without a DRAIN
+//     line no longer refers to the first curve or, without curves, crashes.
 //-----------------------------------------------------------------------------
 #define _CRT_SECURE_NO_DEPRECATE
 
@@ -286,6 +289,7 @@ void lid_create(int lidCount, int subcatchCount)
         LidProcs[j].storage.kSat = 0.0;
         LidProcs[j].drain.coeff = 0.0;
         LidProcs[j].drain.offset = 0.0;
+        LidProcs[j].drain.qCurve = -1;
         LidProcs[j].drainMat.thickness = 0.0;
         LidProcs[j].drainMat.roughness = 0.0;
         LidProcs[j].drainRmvl = NULL;

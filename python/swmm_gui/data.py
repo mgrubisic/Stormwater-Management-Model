@@ -346,8 +346,8 @@ def write_lid(document, name, kind, layers, removals):
         if layer not in before and not float(row[0] or 0) and \
                 ((layer == "DRAIN" and kind != "RB") or (kind, layer) == ("PP", "SOIL")):
             # A control may do without these layers. Only a rain barrel always gets its
-            # drain line: without it the engine looks up a curve that does not exist
-            # (drain.qCurve in src/solver/lid.c) and can crash.
+            # drain line: without it EPA's engine looks up a curve that does not exist
+            # and can crash (fixed in src/solver/lid.c of this fork).
             continue
         old = before.get(layer, [])
         optional = {"PAVEMENT": 5, "STORAGE": 4, "DRAIN": 4}.get(layer, len(row))

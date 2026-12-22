@@ -80,6 +80,6 @@ SWMM is a dynamic hydrology-hydraulic water quality simulation model. It is used
 EPA's releases are found at the official [SWMM Website](http://www.epa.gov/water-research/storm-water-management-model-swmm).
 
 The source code here is EPA's `develop` branch: release 5.2.4 plus two later changes that EPA marked
-5.2.5 (a hot start file fix in `hotstart.c`, the flow format in `statsrpt.c`). This fork also changes how
-`swmm5.c` finds the folder of the input file. It fixes buffer overflows and does not touch the
-computations. The engine still reports itself as build 5.2.4.
+5.2.5 (a hot start file fix in `hotstart.c`, the flow format in `statsrpt.c`). This fork also fixes
+buffer overflows in `swmm5.c` (finding the folder of the input file) and a crash in `lid.c` (rain
+barrel without a `DRAIN` line). Neither touches the computations. The engine still reports itself as build 5.2.4.

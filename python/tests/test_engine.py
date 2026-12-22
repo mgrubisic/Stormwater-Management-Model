@@ -8,7 +8,7 @@ import pytest
 
 import swmm_engine
 from swmm_engine import NODE, NODE_INFLOW, NODE_LATFLOW, REPO, Engine
-from swmm_tools import peak_outfall_flow, run_engine
+from swmm_tools import peak_outfall_flow, report_differences, run_engine
 
 
 def test_constants_match_header():
@@ -103,3 +103,17 @@ def test_external_file_is_found_next_to_the_input(library, external_model, tmp_p
     absolute = run_command_line(library, external_model.as_posix(), other)
     relative = run_command_line(library, os.path.relpath(external_model, other), other)
     assert absolute == relative > 0
+
+
+def test_rain_barrel_without_a_drain_line(library, demo):
+    """The engine used to apply the first curve of the model to such a barrel, and
+    read past the end of the list if there was none. A curve that is not a number
+    makes this visible every time: it must have no effect."""
+    text = demo.read_text() + ("\n[LID_CONTROLS]\nBarrel RB\nBarrel STORAGE 1000 0.75 0 0\n"
+                               "\n[LID_USAGE]\nS1 Barrel 10 100 0 0 20 0\n")
+    reports = []
+    for name, curve in (("without", ""), ("with", "\n[CURVES]\nUnused CONTROL 0 nan\nUnused 9999 nan\n")):
+        model = demo.with_name(f"{name}.inp")
+        model.write_text(text + curve)
+        reports.append(run_engine(model, lib=library))
+    assert report_differences(*reports, 0, 0) == []
