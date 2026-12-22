@@ -126,7 +126,8 @@ class Document:
         return self._index[name]
 
     def names(self, name):
-        return [values(s.lines[i])[0] for s, i in self.index(name).values()]
+        column = 1 if name == "TRANSECTS" else 0
+        return [values(s.lines[i])[column] for s, i in self.index(name).values()]
 
     def row(self, name, key):
         """Values of the first line that belongs to ``key``, or None."""

@@ -4,9 +4,10 @@ import math
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (QGraphicsItem, QGraphicsPathItem, QGraphicsPolygonItem,
-                               QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QWidget)
+                               QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem,
+                               QGraphicsView, QWidget)
 
 from .schema import GAGES, LINKS, NODES, SUBCATCHMENTS
 
@@ -76,6 +77,10 @@ class Legend(QWidget):
 class MapView(QGraphicsView):
     picked = Signal(str, str)          # section, name
     activated = Signal(str, str)       # double click
+    drawn = Signal(str, list, list)    # section, points, names of the end nodes
+    reshaped = Signal(str, str, list)  # section, name, points
+    hovered = Signal(float, float)     # map coordinates under the pointer
+    hint = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -94,12 +99,20 @@ class MapView(QGraphicsView):
         self.not_drawn = 0
         self.legend = Legend(self)
         self._pressed, self._fitted = None, False
+        self.tool = None                 # None, "SHAPE" or the section to draw
+        self._points, self._ends, self._sketch = [], [], None
+        self._handles, self._drag, self._pan = [], None, None
+        self.setMouseTracking(True)
 
     # ---- building
     def load(self, document):
         self.scene().clear()
         self.items_by_key, self.labels, self.colors, self.current = {}, [], {}, None
         self.not_drawn = 0
+        self._points, self._ends, self._sketch = [], [], None
+        self._handles, self._drag = [], None
+        self._shape = {}
+        self._area = self._dimensions(document)
         coordinates, vertices = document.points("COORDINATES"), document.points("VERTICES")
         polygons, symbols = document.points("POLYGONS"), document.points("SYMBOLS")
         spots = {}
@@ -125,6 +138,7 @@ class MapView(QGraphicsView):
                 continue
             item = QGraphicsPolygonItem(QPolygonF([QPointF(*p) for p in points]))
             self._register(item, "SUBCATCHMENTS", name, 0)
+            self._shape["SUBCATCHMENTS", name.upper()] = points
             self._label(name, float(np.mean([p[0] for p in points])),
                         float(np.mean([p[1] for p in points])))
         for section in LINKS:
@@ -135,6 +149,7 @@ class MapView(QGraphicsView):
                     self.not_drawn += 1
                     continue
                 points = [ends[0], *vertices.get(name.upper(), []), ends[1]]
+                self._shape[section, name.upper()] = points
                 path = QPainterPath(QPointF(*points[0]))
                 for point in points[1:]:
                     path.lineTo(QPointF(*point))
@@ -146,6 +161,15 @@ class MapView(QGraphicsView):
         self.scene().setSceneRect(self._extent())
         self._fitted = self.isVisible()
         self.fit()
+
+    @staticmethod
+    def _dimensions(document):
+        row = document.row("MAP", "DIMENSIONS") or []
+        try:
+            a, b, c, d = map(float, row[1:5])
+            return QRectF(min(a, c), min(b, d), abs(c - a), abs(d - b)) if a != c and b != d else None
+        except ValueError:
+            return None
 
     def _extent(self):
         box = self.scene().itemsBoundingRect()
@@ -161,6 +185,10 @@ class MapView(QGraphicsView):
                 ys += [rect.top(), rect.bottom()]
         if xs:
             box = QRectF(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+        elif self._area:
+            box = self._area
+        if not max(box.width(), box.height()) and self._area:  # a single node
+            box = self._area
         size = max(box.width(), box.height()) or 1.0
         return box.adjusted(-size, -size, size, size)
 
@@ -218,6 +246,7 @@ class MapView(QGraphicsView):
         for key in (old, self.current):
             if key in self.items_by_key:
                 self._style(key)
+        self._show_handles()
 
     def center_on(self, section, name):
         item = self.items_by_key.get((section, name.upper()))
@@ -238,7 +267,7 @@ class MapView(QGraphicsView):
     # ---- view
     def fit(self):
         extent = self._extent()
-        size = max(extent.width(), extent.height()) / 3 if self.items_by_key else 1
+        size = max(extent.width(), extent.height()) / 3
         self.fitInView(extent.adjusted(size * .95, size * .95, -size * .95, -size * .95),
                        Qt.KeepAspectRatio)
 
@@ -262,28 +291,252 @@ class MapView(QGraphicsView):
         if 20 < now * factor * extent < 1e8:
             self.scale(factor, factor)
 
-    def _pick(self, position):
+    def _pick(self, position, sections=None):
         area = QRectF(position.x() - 5, position.y() - 5, 10, 10).toRect()
-        found = [i for i in self.items(area) if i.data(0)]
+        found = [i for i in self.items(area) if i.data(0)
+                 and (sections is None or i.data(0)[0] in sections)]
         return max(found, key=lambda i: i.zValue()).data(0) if found else None
 
+    # ---- drawing
+    def set_tool(self, tool):
+        self.cancel()
+        self.tool = tool
+        self.setDragMode(QGraphicsView.NoDrag if tool else QGraphicsView.ScrollHandDrag)
+        self.viewport().setCursor(Qt.CrossCursor if tool and tool != "SHAPE" else Qt.ArrowCursor)
+        self._show_handles()
+        if tool == "SHAPE":
+            text = ("Drag nodes and gages. Select a link or subcatchment to drag its points; "
+                    "double click adds a point, right click removes one.")
+        elif tool in LINKS:
+            text = "Click the start node, any points between, and the end node. Esc cancels."
+        elif tool in SUBCATCHMENTS:
+            text = "Click the corners; right click or Enter closes the shape. Esc cancels."
+        elif tool:
+            text = "Click the position on the map. Esc returns to selecting."
+        else:
+            text = ""
+        self.hint.emit(text)
+
+    def cancel(self):
+        """Forget an unfinished shape. Return False if there was none."""
+        busy = bool(self._points)
+        self._points, self._ends = [], []
+        if self._sketch:
+            self.scene().removeItem(self._sketch)
+            self._sketch = None
+        return busy
+
+    def _draw_sketch(self, pointer=None):
+        points = self._points + ([pointer] if pointer else [])
+        path = QPainterPath()
+        if points:
+            path.moveTo(QPointF(*points[0]))
+            for point in points[1:]:
+                path.lineTo(QPointF(*point))
+            if self.tool in SUBCATCHMENTS and len(points) > 2:
+                path.closeSubpath()
+        if not self._sketch:
+            self._sketch = QGraphicsPathItem()
+            pen = QPen(SELECTED, 2, Qt.DashLine)
+            pen.setCosmetic(True)
+            self._sketch.setPen(pen)
+            self._sketch.setZValue(10)
+            self.scene().addItem(self._sketch)
+        self._sketch.setPath(path)
+
+    def _click(self, event):
+        spot = self.mapToScene(event.position().toPoint())
+        point = (spot.x(), spot.y())
+        if self.tool in LINKS:
+            node = self._pick(event.position(), NODES)
+            if node:
+                item = self.items_by_key[node[0], node[1].upper()]
+                point = (item.x(), item.y())
+                if self._ends and node[1].upper() == self._ends[0].upper():
+                    self.hint.emit("A link has to end at another node")
+                    return
+                self._ends.append(node[1])
+                self._points.append(point)
+                if len(self._ends) == 2:
+                    self._finish()
+                    return
+            elif not self._ends:
+                self.hint.emit("Start a link at a node")
+                return
+            else:
+                self._points.append(point)
+        elif self.tool in SUBCATCHMENTS:
+            self._points.append(point)
+        else:
+            self._points = [point]
+            self._finish()
+            return
+        self._draw_sketch()
+
+    def _finish(self):
+        if self.tool in SUBCATCHMENTS and len(self._points) < 3:
+            self.hint.emit("A subcatchment needs at least three corners")
+            return
+        tool, points, ends = self.tool, self._points, self._ends
+        self.cancel()
+        self.drawn.emit(tool, points, ends)
+
+    # ---- moving and reshaping
+    def _show_handles(self):
+        for handle in self._handles:
+            self.scene().removeItem(handle)
+        self._handles = []
+        points = self._shape.get(self.current, []) if self.tool == "SHAPE" and self.current else []
+        fixed = self.current and self.current[0] in LINKS
+        for i, point in enumerate(points):
+            if fixed and i in (0, len(points) - 1):
+                continue
+            handle = QGraphicsRectItem(-4, -4, 8, 8)
+            handle.setFlag(QGraphicsItem.ItemIgnoresTransformations)
+            handle.setPos(*point)
+            handle.setBrush(QBrush(QColor("white")))
+            handle.setPen(QPen(SELECTED, 2))
+            handle.setZValue(11)
+            handle.setData(1, i)
+            self.scene().addItem(handle)
+            self._handles.append(handle)
+
+    def _handle_at(self, position):
+        area = QRectF(position.x() - 6, position.y() - 6, 12, 12).toRect()
+        return next((i for i in self.items(area) if i.data(1) is not None), None)
+
+    def _redraw_shape(self, points):
+        item = self.items_by_key[self.current]
+        if self.current[0] in LINKS:
+            path = QPainterPath(QPointF(*points[0]))
+            for point in points[1:]:
+                path.lineTo(QPointF(*point))
+            item.setPath(path)
+        else:
+            item.setPolygon(QPolygonF([QPointF(*p) for p in points]))
+
+    def _send_shape(self, points):
+        section, name = self.items_by_key[self.current].data(0)
+        self.reshaped.emit(section, name, points[1:-1] if section in LINKS else points)
+
+    def _add_vertex(self, event):
+        points = self._shape.get(self.current)
+        if not points:
+            return
+        spot = self.mapToScene(event.position().toPoint())
+        p = np.array([spot.x(), spot.y()])
+        closed = self.current[0] not in LINKS
+        best = None
+        for i in range(len(points) - (0 if closed else 1)):
+            a, b = np.array(points[i]), np.array(points[(i + 1) % len(points)])
+            length = float(np.dot(b - a, b - a))
+            t = min(1.0, max(0.0, float(np.dot(p - a, b - a)) / length)) if length else 0.0
+            distance = float(np.hypot(*(a + t * (b - a) - p)))
+            if best is None or distance < best[0]:
+                best = distance, i + 1
+        if best and best[0] * abs(self.transform().m11()) < 12:
+            self._send_shape(points[:best[1]] + [(spot.x(), spot.y())] + points[best[1]:])
+
+    # ---- mouse and keyboard
     def mousePressEvent(self, event):
         self._pressed = event.position()
-        super().mousePressEvent(event)
+        if event.button() == Qt.MiddleButton:
+            self._pan = event.position()
+            return
+        if not self.tool:
+            super().mousePressEvent(event)
+            return
+        if self.tool != "SHAPE":
+            return
+        handle = self._handle_at(event.position())
+        if handle is not None:
+            if event.button() == Qt.LeftButton:
+                self._drag = ("handle", handle)
+            elif event.button() == Qt.RightButton:
+                points = list(self._shape[self.current])
+                if self.current[0] in LINKS or len(points) > 3:
+                    del points[handle.data(1)]
+                    self._send_shape(points)
+            return
+        found = self._pick(event.position())
+        if found and event.button() == Qt.LeftButton:
+            if (found[0], found[1].upper()) != self.current:
+                self.picked.emit(*found)
+            item = self.items_by_key[found[0], found[1].upper()]
+            if item.flags() & QGraphicsItem.ItemIgnoresTransformations:
+                self._drag = ("item", item)
+
+    def mouseMoveEvent(self, event):
+        spot = self.mapToScene(event.position().toPoint())
+        self.hovered.emit(spot.x(), spot.y())
+        if self._pan is not None:
+            step = event.position() - self._pan
+            self._pan = event.position()
+            for bar, move in ((self.horizontalScrollBar(), step.x()),
+                              (self.verticalScrollBar(), step.y())):
+                bar.setValue(bar.value() - int(move))
+        elif self._drag:
+            kind, item = self._drag
+            item.setPos(spot)
+            if kind == "handle":
+                points = list(self._shape[self.current])
+                points[item.data(1)] = (spot.x(), spot.y())
+                self._redraw_shape(points)
+        elif self._points:
+            self._draw_sketch((spot.x(), spot.y()))
+        else:
+            super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        moved = self._pressed is not None and \
+            (event.position() - self._pressed).manhattanLength() >= 5
+        if event.button() == Qt.MiddleButton:
+            self._pan = None
+            return
+        if self._drag:
+            (kind, item), self._drag = self._drag, None
+            if moved and kind == "handle":
+                points = list(self._shape[self.current])
+                points[item.data(1)] = (item.x(), item.y())
+                self._send_shape(points)
+            elif moved:
+                self.reshaped.emit(*item.data(0), [(item.x(), item.y())])
+            return
+        if self.tool and self.tool != "SHAPE":
+            if event.button() == Qt.LeftButton:
+                self._click(event)
+            elif event.button() == Qt.RightButton and self.tool in SUBCATCHMENTS:
+                self._finish()
+            return
         super().mouseReleaseEvent(event)
+        if self.tool:
+            return
         self.viewport().setCursor(Qt.ArrowCursor)
-        if event.button() == Qt.LeftButton and self._pressed is not None and \
-                (event.position() - self._pressed).manhattanLength() < 5:
+        if event.button() == Qt.LeftButton and self._pressed is not None and not moved:
             found = self._pick(event.position())
             if found:
                 self.picked.emit(*found)
 
     def mouseDoubleClickEvent(self, event):
-        found = self._pick(event.position())
-        if found:
-            self.activated.emit(*found)
+        if self.tool == "SHAPE":
+            if event.button() == Qt.LeftButton and self._handle_at(event.position()) is None:
+                self._add_vertex(event)
+        elif self.tool:
+            self.mousePressEvent(event)
+        else:
+            found = self._pick(event.position())
+            if found:
+                self.activated.emit(*found)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape and self.tool:
+            if not self.cancel():
+                self.set_tool(None)
+                self.drawn.emit("", [], [])
+        elif event.key() in (Qt.Key_Return, Qt.Key_Enter) and self.tool in SUBCATCHMENTS:
+            self._finish()
+        else:
+            super().keyPressEvent(event)
 
 
 KIND_OF = {**dict.fromkeys(NODES, "node"), **dict.fromkeys(LINKS, "link"),

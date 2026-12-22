@@ -5,14 +5,15 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QFontDatabase, QKeySequence, QUndoCommand, QUndoStack
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QFontDatabase, QKeySequence, QUndoCommand,
+                           QUndoStack)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDockWidget, QFileDialog,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
-                               QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSlider,
-                               QStyledItemDelegate, QTableWidget, QTableWidgetItem, QTabWidget,
-                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow,
+                               QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
+                               QSlider, QTableWidget, QTableWidgetItem, QTabWidget, QTreeWidget,
+                               QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from . import __version__, schema
+from . import __version__, forms, objects, schema
 from .document import Document, is_relative
 from .mapview import KIND_OF, MapView, color_of
 from .plots import GraphPanel
@@ -22,6 +23,11 @@ from .tables import SectionEditor, TablePanel
 
 TITLE = "SWMM (Python interface)"
 DEMO = Path(__file__).resolve().parents[1] / "models" / "demo_catchment.inp"
+ALWAYS = (*schema.OBJECTS, *forms.DATA_FORMS)  # shown in the tree also when empty
+TOOLS = (("Select", None), ("Move", "SHAPE"), ("Junction", "JUNCTIONS"), ("Outfall", "OUTFALLS"),
+         ("Storage", "STORAGE"), ("Divider", "DIVIDERS"), ("Conduit", "CONDUITS"),
+         ("Pump", "PUMPS"), ("Orifice", "ORIFICES"), ("Weir", "WEIRS"), ("Outlet", "OUTLETS"),
+         ("Subcatchment", "SUBCATCHMENTS"), ("Rain gage", "RAINGAGES"))
 FIRST_VARIABLE = {"node": "Depth", "link": "Flow", "subcatchment": "Runoff"}
 
 
@@ -43,12 +49,12 @@ class ValueEdit(QUndoCommand):
         self._put(self.where[2])
 
 
-class SectionEdit(QUndoCommand):
-    def __init__(self, window, name, text):
-        super().__init__(f"change of [{name}]")
-        self.window, self.name = window, name
-        self.before = window.document.snapshot()
-        window.document.set_section_text(name, text)
+class DocumentEdit(QUndoCommand):
+    """Any change, kept as the lines before and after it."""
+
+    def __init__(self, window, title, before):
+        super().__init__(title)
+        self.window, self.before = window, before
         self.after = window.document.snapshot()
 
     def _put(self, snapshot):
@@ -60,31 +66,6 @@ class SectionEdit(QUndoCommand):
 
     def undo(self):
         self._put(self.before)
-
-
-class PropertyDelegate(QStyledItemDelegate):
-    """Lists for values with a fixed choice or names of other objects."""
-
-    def createEditor(self, parent, option, index):
-        choices = index.data(Qt.UserRole + 1)
-        if not choices:
-            return super().createEditor(parent, option, index)
-        box = QComboBox(parent)
-        box.setEditable(True)
-        box.addItems(choices)
-        return box
-
-    def setEditorData(self, editor, index):
-        if isinstance(editor, QComboBox):
-            editor.setCurrentText(index.data(Qt.EditRole) or "")
-        else:
-            super().setEditorData(editor, index)
-
-    def setModelData(self, editor, model, index):
-        if isinstance(editor, QComboBox):
-            model.setData(index, editor.currentText(), Qt.EditRole)
-        else:
-            super().setModelData(editor, model, index)
 
 
 class MainWindow(QMainWindow):
@@ -158,12 +139,17 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.tabs)
         self.map.picked.connect(self.select)
         self.map.activated.connect(self.plot_object)
+        self.map.drawn.connect(self.add_drawn)
+        self.map.reshaped.connect(self.reshape)
+        self.map.hint.connect(self.say)
+        self.map.hovered.connect(lambda x, y: self.position.setText(f"{x:.2f}, {y:.2f}"))
         for panel in (self.graph, self.table):
             panel.message.connect(self.say)
         self.bar = QProgressBar()
         self.bar.setMaximumWidth(220)
         self.bar.hide()
-        self.state = QLabel()
+        self.state, self.position = QLabel(), QLabel()
+        self.statusBar().addPermanentWidget(self.position)
         self.statusBar().addPermanentWidget(self.bar)
         self.statusBar().addPermanentWidget(self.state)
 
@@ -172,6 +158,8 @@ class MainWindow(QMainWindow):
         self.tree.setHeaderHidden(True)
         self.tree.currentItemChanged.connect(self._tree_moved)
         self.tree.itemDoubleClicked.connect(self._tree_double)
+        self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._tree_menu)
         self.filter.setPlaceholderText("Find an object…")
         self.filter.setClearButtonEnabled(True)
         self.filter.textChanged.connect(self._filter)
@@ -185,14 +173,28 @@ class MainWindow(QMainWindow):
         self.properties.verticalHeader().hide()
         self.properties.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.properties.horizontalHeader().setStretchLastSection(True)
-        self.properties.setItemDelegate(PropertyDelegate(self))
+        self.properties.setItemDelegate(forms.ChoiceDelegate(self))
         self.properties.itemChanged.connect(self._property_edited)
         plot = QPushButton("Graph of this object")
         plot.clicked.connect(lambda: self.selected and self.plot_object(*self.selected))
+        self.plot_button = plot
+        self.more = []
+        for text, sections, slot in (
+                ("Cross-section…", ("CONDUITS", "ORIFICES", "WEIRS"),
+                 lambda s, n: forms.ShapeForm(self, s, n)),
+                ("Inflows and treatment…", schema.NODES, lambda s, n: forms.NodeForm(self, n)),
+                ("LID units…", schema.SUBCATCHMENTS, lambda s, n: forms.LidUsageForm(self, n)),
+                ("Edit…", tuple(forms.DATA_FORMS), lambda s, n: forms.DATA_FORMS[s](self, n))):
+            button = QPushButton(text)
+            button.clicked.connect(lambda *_, f=slot: self.open_form(f(*self.selected)))
+            button.hide()
+            self.more.append((button, sections))
         right = QWidget()
         layout = QVBoxLayout(right)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.addWidget(self.properties)
+        for button, _ in self.more:
+            layout.addWidget(button)
         layout.addWidget(plot)
         self.docks = []
         for title, widget, side, width in (("Project", left, Qt.LeftDockWidgetArea, 250),
@@ -214,7 +216,8 @@ class MainWindow(QMainWindow):
             return item
 
         file = self.menuBar().addMenu("&File")
-        action(file, "&Open…", self.open_dialog, QKeySequence.Open)
+        action(file, "&New…", self.new_dialog, QKeySequence.New)
+        self.open_action = action(file, "&Open…", self.open_dialog, QKeySequence.Open)
         self.recent = file.addMenu("Open &recent")
         self.recent.aboutToShow.connect(self._recent)
         action(file, "Open &demo model", lambda: self.open(DEMO))
@@ -229,7 +232,31 @@ class MainWindow(QMainWindow):
             item.setShortcut(key)
             edit.addAction(item)
         edit.addSeparator()
+        self.delete_action = action(edit, "&Delete object", self.delete_selected,
+                                    QKeySequence.Delete)
+        self.delete_action.setShortcutContext(Qt.WidgetShortcut)
+        for widget in (self.tree, self.map):
+            widget.addAction(self.delete_action)
+        self.rename_action = action(edit, "Re&name object…", self.rename_selected,
+                                    QKeySequence("F2"))
+        edit.addSeparator()
         action(edit, "&Section as text…", self.edit_section, QKeySequence("Ctrl+E"))
+        model = self.menuBar().addMenu("&Model")
+        action(model, "Simulation &options…",
+               lambda: self.loaded() and self.open_form(forms.OptionsForm(self)))
+        model.addSeparator()
+        for text, section in (("New time series…", "TIMESERIES"), ("New curve…", "CURVES"),
+                              ("New pattern…", "PATTERNS"), ("New transect…", "TRANSECTS")):
+            action(model, text, lambda s=section: self.new_data(s))
+        quality = self.menuBar().addMenu("&Quality and LID")
+        for text, section in (("New pollutant…", "POLLUTANTS"), ("New land use…", "LANDUSES")):
+            action(quality, text, lambda s=section: self.new_data(s))
+        for text, section in (("Land uses of the subcatchments…", "COVERAGES"),
+                              ("Initial buildup…", "LOADINGS")):
+            action(quality, text, lambda s=section: self.loaded() and self.open_form(
+                forms.MatrixForm(self, s)))
+        quality.addSeparator()
+        action(quality, "New LID control…", lambda: self.new_data("LID_CONTROLS"))
         run = self.menuBar().addMenu("&Simulation")
         self.run_action = action(run, "&Run", self.start_run, QKeySequence("F9"))
         self.stop_action = action(run, "&Stop", self.stop_run, QKeySequence("Shift+F9"))
@@ -240,15 +267,27 @@ class MainWindow(QMainWindow):
         action(self.menuBar().addMenu("&Help"), "&About", self.about)
         toolbar = self.addToolBar("Main")
         toolbar.setObjectName("Main")
-        for item in (file.actions()[0], self.save_action, self.run_action, self.stop_action):
+        for item in (self.open_action, self.save_action, self.run_action, self.stop_action):
             toolbar.addAction(item)
+        draw = self.addToolBar("Draw")
+        draw.setObjectName("Draw")
+        self.tools = QActionGroup(self)
+        self.tool_actions = {}
+        for text, tool in TOOLS:
+            item = QAction(text, self, checkable=True)
+            item.triggered.connect(lambda *_, t=tool: self.set_tool(t))
+            self.tools.addAction(item)
+            draw.addAction(item)
+            self.tool_actions[tool] = item
+        self.tool_actions[None].setChecked(True)
 
     # ---- document
     def say(self, text):
         self.statusBar().showMessage(text, 12000)
 
     def _title(self, *_):
-        name = self.document.path.name if self.document.path else "no model"
+        name = self.document.path.name if self.document.path else \
+            "new model" if self.document.sections[1:] else "no model"
         self.setWindowTitle(f"{name}[*] - {TITLE}")
         self.setWindowModified(not self.undo.isClean())
 
@@ -277,19 +316,39 @@ class MainWindow(QMainWindow):
         except OSError as error:
             QMessageBox.warning(self, TITLE, str(error))
             return False
-        self.document = document
-        self.undo.clear()
-        self.selected = None
-        self.set_results(None)
-        self.show_document()
-        self.report.setPlainText("")
-        self.jump.clear()
+        self._use(document)
         known = [str(document.path)] + [p for p in self._recent_files() if p != str(document.path)]
         self.settings.setValue("recent", json.dumps(known[:8]))
         self.settings.setValue("folder", str(document.path.parent))
         note = f", {self.map.not_drawn} objects have no coordinates" if self.map.not_drawn else ""
         self.say(f"Opened {document.path}{note}")
         return True
+
+    def _use(self, document):
+        self.document = document
+        self.undo.clear()
+        self.set_tool(None)
+        self.selected = None
+        self.set_results(None)
+        self.show_document()
+        self.report.setPlainText("")
+        self.jump.clear()
+        self.tabs.setCurrentIndex(0)
+
+    def loaded(self):
+        if not self.document.sections[1:]:
+            self.say("Open a model or make a new one first")
+            return False
+        return True
+
+    def new_dialog(self):
+        if self.process:
+            self.say("Stop the simulation first")
+        elif self.may_discard():
+            form = forms.NewModelForm(self)
+            if form.exec():
+                self._use(form.document())
+                self.say("New model: draw the network with the tools above the map")
 
     def _recent_files(self):
         try:
@@ -303,9 +362,9 @@ class MainWindow(QMainWindow):
             self.recent.addAction(path, lambda p=path: self.open(p))
 
     def save(self, path=None):
-        if not path and not self.document.path:
+        if not self.loaded():
             return False
-        if not path and self.document.path == DEMO.resolve():
+        if not path and self.document.path in (None, DEMO.resolve()):
             return self.save_as()
         try:
             self.document.save(path)
@@ -318,18 +377,19 @@ class MainWindow(QMainWindow):
         return True
 
     def save_as(self):
-        if not self.document.path:
+        if not self.loaded():
             return False
-        path, _ = QFileDialog.getSaveFileName(self, "Save model as", str(self.document.path),
+        start = str(self.document.path or Path(self.settings.value("folder", "")) / "model.inp")
+        path, _ = QFileDialog.getSaveFileName(self, "Save model as", start,
                                               "SWMM input (*.inp)")
         if not path:
             return False
         path = path if Path(path).suffix else path + ".inp"
-        old = self.document.path.parent
+        old = self.document.path.parent if self.document.path else None
         if not self.save(path):
             return False
         names = {n for *_, n, out in self.document.external_files() if is_relative(n) and not out}
-        if names and self.document.path.parent != old:
+        if names and old and self.document.path.parent != old:
             QMessageBox.information(self, TITLE, "The model reads files that stay in the old "
                                     f"folder. Copy them too:\n\n{chr(10).join(sorted(names))}")
         return True
@@ -339,11 +399,12 @@ class MainWindow(QMainWindow):
         self.tree.blockSignals(True)
         self.tree.clear()
         self.nodes = {}
-        for section in dict.fromkeys(s.name for s in self.document.sections if s.name):
+        used = [s.name for s in self.document.sections if s.name]
+        for section in dict.fromkeys(used + ([s for s in ALWAYS if s not in used] if used else [])):
             top = QTreeWidgetItem([section])
             top.setData(0, Qt.UserRole, (section, ""))
             self.tree.addTopLevelItem(top)
-            if section in schema.OBJECTS:
+            if section in objects.CATEGORY:
                 names = self.document.names(section)
                 top.setText(0, f"{section} ({len(names)})")
                 for name in names:
@@ -400,9 +461,13 @@ class MainWindow(QMainWindow):
 
     def _tree_double(self, item, _):
         section, name = item.data(0, Qt.UserRole)
-        if name:
+        if name and section in forms.DATA_FORMS:
+            self.open_form(forms.DATA_FORMS[section](self, name))
+        elif name and section in schema.OBJECTS:
             self.plot_object(section, name)
-        elif section not in schema.OBJECTS:
+        elif section == "OPTIONS":
+            self.open_form(forms.OptionsForm(self))
+        elif section not in ALWAYS:
             self.edit_section(section)
 
     def select(self, section, name):
@@ -415,15 +480,20 @@ class MainWindow(QMainWindow):
         self.map.select(section, name)
         self.map.center_on(section, name)
         self.show_properties()
-        self.table.show_object(self.results, KIND_OF[section], name)
+        self.table.show_object(self.results, KIND_OF.get(section), name)
 
     def show_properties(self):
         table = self.properties
         table.blockSignals(True)
         table.setRowCount(0)
+        kind = self.selected[0] if self.selected else None
+        for button, sections in self.more:
+            button.setVisible(kind in sections)
+        self.plot_button.setVisible(kind not in forms.DATA_FORMS)
         if self.selected:
             section, name = self.selected
-            self._property_row(f"{section[:-1] if section.endswith('S') else section}: {name}")
+            self._property_row(objects.CATEGORY[section].upper())
+            self._property_row("Name", name, ("", name, 0), schema.Column("Name", "text"), True)
             for part in (section, *schema.related(section)):
                 row = self.document.row(part, name)
                 if row is None:
@@ -466,11 +536,14 @@ class MainWindow(QMainWindow):
         key = item.data(Qt.UserRole)
         if key:
             # the table is rebuilt by the edit, which must not happen inside its own signal
-            QTimer.singleShot(0, lambda text=item.text(): self.set_property(*key, text))
+            text = item.text()
+            QTimer.singleShot(0, lambda: self.set_property(*key, text))
 
     def set_property(self, section, name, column, value):
-        row = self.document.row(section, name)
         value = value.strip()
+        if not section:
+            return self.rename(name, value)
+        row = self.document.row(section, name)
         if value == (row[column] if len(row) > column else ""):
             return True
         try:
@@ -484,8 +557,7 @@ class MainWindow(QMainWindow):
             return False
 
     def edit_section(self, name=None):
-        if not self.document.path:
-            self.say("Open a model first")
+        if not self.loaded():
             return
         name = name or (self.selected[0] if self.selected else "OPTIONS")
         editor = SectionEditor(self.document, name, self)
@@ -502,13 +574,139 @@ class MainWindow(QMainWindow):
 
     def set_section(self, section, text):
         if text.rstrip() != self.document.section_text(section).replace("\r\n", "\n").rstrip():
-            self.undo.push(SectionEdit(self, section, text))
+            self.change(f"change of [{section}]", lambda d: d.set_section_text(section, text))
+
+    # ---- objects
+    def change(self, title, function):
+        """Change the document with function(document) in one step that can be undone."""
+        before = self.document.snapshot()
+        try:
+            function(self.document)
+        except Exception:
+            self.document.restore(before)
+            raise
+        if [lines for *_, lines in before] != [s.lines for s in self.document.sections] or \
+                len(before) != len(self.document.sections):
+            self.undo.push(DocumentEdit(self, title, before))
+
+    def open_form(self, form):
+        done = form.exec()
+        name = getattr(form, "saved_name", None)
+        if done and name:
+            self.select(form.section, name)
+        return done
+
+    def new_data(self, section):
+        if self.loaded():
+            self.open_form(forms.DATA_FORMS[section](self))
+
+    def set_tool(self, tool):
+        if tool and not self.loaded():
+            tool = None
+        self.tool_actions[tool].setChecked(True)
+        if tool:
+            self.tabs.setCurrentIndex(0)
+            self.map.setFocus()
+        if self.map.tool != tool:
+            self.map.set_tool(tool)
+
+    def add_drawn(self, section, points, ends):
+        if not section:  # the map has left the tool
+            self.set_tool(None)
+            return
+        made = []
+        try:
+            self.change(f"new {objects.CATEGORY[section]}", lambda d: made.append(
+                objects.add(d, section, points, ends)))
+        except ValueError as error:
+            self.say(f"Not added: {error}")
+            return
+        self.select(section, made[0])
+        missing = "*" in self.document.row(section, made[0])[1:7]
+        if section == "SUBCATCHMENTS" and missing:
+            self.say(f"Added {made[0]}. Draw a rain gage and choose it in the properties.")
+        elif section == "RAINGAGES" and missing:
+            self.say(f"Added {made[0]}. Make a time series and choose it in the properties.")
+        else:
+            self.say(f"Added {made[0]}")
+
+    def reshape(self, section, name, points):
+        part = {"RAINGAGES": "SYMBOLS", "SUBCATCHMENTS": "POLYGONS",
+                **dict.fromkeys(schema.NODES, "COORDINATES"),
+                **dict.fromkeys(schema.LINKS, "VERTICES")}[section]
+        self.change(f"new shape of {name}",
+                    lambda d: objects.set_points(d, part, name, points))
+
+    def rename(self, old, new):
+        section = self.selected[0]
+        if old == new:
+            return True
+        try:
+            objects.check_name(self.document, objects.CATEGORY[section], new, old)
+            self.selected = None
+            self.change(f"renaming of {old}", lambda d: objects.rename(
+                d, objects.CATEGORY[section], old, new))
+            self.select(section, new)
+            self.say(f"{old} is now {new}, everywhere in the model")
+            return True
+        except ValueError as error:
+            self.selected = section, old
+            self.say(f"Not renamed: {error}")
+            self.show_properties()
+            return False
+
+    def rename_selected(self):
+        if not self.selected:
+            self.say("Select an object first")
+            return
+        text, done = QInputDialog.getText(self, "Rename", "New name", text=self.selected[1])
+        if done:
+            self.rename(self.selected[1], text.strip())
+
+    def delete_selected(self):
+        if not self.selected:
+            self.say("Select an object first")
+            return
+        section, name = self.selected
+        category = objects.CATEGORY[section]
+        links, needed = objects.deletion(self.document, category, name)
+        text = f"Delete the {category} {name}?"
+        if links:
+            text += f"\n\nThese links end there and go with it: {', '.join(links[:12])}" + \
+                (" …" if len(links) > 12 else "")
+        if needed:
+            text += "\n\nThese lines still need it. The model will not run until you change them:" \
+                f"\n{chr(10).join(needed[:12])}" + ("\n…" if len(needed) > 12 else "")
+        if (links or needed) and not forms.ask(self, "Delete", text):
+            return
+        self.selected = None
+        self.change(f"deletion of {name}", lambda d: objects.delete(d, category, name))
+        self.say(f"Deleted {name}. Undo brings it back.")
+
+    def _tree_menu(self, position):
+        item = self.tree.itemAt(position)
+        if not item:
+            return
+        section, name = item.data(0, Qt.UserRole)
+        menu = QMenu(self)
+        if name:
+            self.select(section, name)
+            if section in forms.DATA_FORMS:
+                menu.addAction("Edit…", lambda: self.open_form(
+                    forms.DATA_FORMS[section](self, name)))
+            menu.addAction("Rename…", self.rename_selected)
+            menu.addAction("Delete", self.delete_selected)
+        if section in forms.DATA_FORMS:
+            menu.addAction("New…", lambda: self.new_data(section))
+        elif section in schema.OBJECTS and not name:
+            menu.addAction("Draw on the map", lambda: self.set_tool(section))
+        menu.addSeparator()
+        menu.addAction("Section as text…", lambda: self.edit_section(section))
+        menu.exec(self.tree.viewport().mapToGlobal(position))
 
     # ---- simulation
     def start_run(self):
-        if self.process or not self.document.path:
-            if not self.process:
-                self.say("Open a model first")
+        if self.process or not self.loaded():
             return
         try:
             self.pending = Run(self.document)
@@ -618,7 +816,7 @@ class MainWindow(QMainWindow):
         self.slider.blockSignals(False)
         self.graph.set_results(results)
         section, name = self.selected or ("RAINGAGES", "")
-        self.table.show_object(results, KIND_OF[section], name)
+        self.table.show_object(results, KIND_OF.get(section), name)
         self.color_map()
         self._state()
         if old:
@@ -660,7 +858,7 @@ class MainWindow(QMainWindow):
         self.slider.setValue(0 if self.slider.value() >= last else self.slider.value() + 1)
 
     def plot_object(self, section, name):
-        kind = KIND_OF[section]
+        kind = KIND_OF.get(section)
         if not kind:
             return
         if self.graph.add(kind, name, self.color_boxes[kind].currentText()

@@ -1,8 +1,8 @@
 # Python interface for SWMM
 
 A new interface written in Python with PySide6 (Qt), as a free replacement for EPA's Delphi GUI.
-It works on Windows and Linux and uses the engine of this repository. **Phase 1**: a usable core,
-not yet a full replacement.
+It works on Windows and Linux and uses the engine of this repository. **Phases 1 and 2** are done:
+models can be made, edited, run and analysed. It is not yet a full replacement.
 
 ## Start
 
@@ -22,6 +22,27 @@ engine:
 * **Every** section of the input can be edited as text (Ctrl+E), also those without a form.
 * Run (F9), progress, stop. The engine runs in a process of its own on a copy of the model.
 * Graphs, result tables, report.
+* New models. Drawing nodes, links, subcatchments and rain gages; moving and reshaping them.
+* Renaming, which follows every reference in the model, also in control rules and treatment
+  expressions. Deleting, with a question if something else still needs the object.
+* Forms with graphs for time series, curves, patterns, transects and cross-sections; simulation
+  options.
+* Water quality: pollutants, land uses with buildup and washoff, coverages, initial buildup,
+  pollutant and dry weather inflows, RDII, treatment.
+* LID: all eight types with their layers and pollutant removals, and their use in subcatchments.
+
+## Drawing
+
+| Tool | Use |
+|---|---|
+| Nodes, rain gage | click the position |
+| Links | click the start node, points between, the end node |
+| Subcatchment | click the corners; right click or Enter closes it |
+| Move | drag nodes and points; double click adds a point, right click removes one |
+
+Esc cancels, the middle button pans, the wheel zooms, Ctrl+Z undoes. New objects get default values
+(invert elevations are 0), so check their properties. Lengths and areas come from the map if its
+units are meters or feet. Changing the flow units does not convert the values of the model.
 
 ## Graphs
 
@@ -39,24 +60,14 @@ EPA's GUI uses the commercial TeeChart library. Here two free libraries share th
 | Longitudinal profile with animation | phase 3 |
 | Comparison with observed data | phase 3 |
 | Event statistics: histogram, frequency | phase 3 |
-| Curves, transects, cross-section shapes | phase 2, with their editors |
+| Curves, patterns, transects, cross-section shapes | done, in their forms |
 
 Any graph can also be exported as CSV.
 
 ## Not yet
 
-**Phase 2**
-
-1. New models; drawing nodes, links, subcatchments and rain gages on the map; moving and reshaping.
-2. Deleting and renaming. Every reference to the object in the other sections follows, and
-   nothing is deleted that is still in use without a question.
-3. Forms for options, time series, curves, patterns, transects and cross-sections, with their graphs.
-4. Water quality: pollutants, land uses, buildup, washoff, coverages, initial loadings, treatment
-   and pollutant inflows.
-5. LID: controls with their layers, and their use in subcatchments.
-
-**Phase 3**: groundwater, snow, climate, streets and inlets, longitudinal profiles, event statistics,
-observed data, printing.
+**Phase 3**: forms for groundwater, snow, climate, unit hydrographs, streets and inlets, control rules;
+longitudinal profiles, event statistics, observed data, backdrop images, printing.
 
 Until then use the section editor, or EPA's GUI: both programs use the same files.
 
@@ -66,9 +77,13 @@ Until then use the section editor, or EPA's GUI: both programs use the same file
 |---|---|
 | `document.py` | the input file, edited in place |
 | `schema.py` | columns of the sections, checks |
+| `objects.py` | where objects are named; adding, renaming, deleting |
+| `data.py`, `forms.py` | series, curves, options, water quality, LID and their forms |
 | `results.py` | reader for the binary results |
 | `runner.py` | engine process |
 | `mapview.py`, `plots.py`, `tables.py`, `app.py` | the windows |
 
 The tests write every EPA example model back byte for byte, compare runs from the interface with
-plain runs of the engine and compare the results reader with swmm-api.
+plain runs of the engine and compare the results reader with swmm-api. They rename every object of
+the EPA models and require identical results, confirm the forms unchanged and require an unchanged
+file, and build a model with the mouse on an empty map.
