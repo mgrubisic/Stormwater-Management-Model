@@ -2,4 +2,6 @@
 pyswmm==2.2.0
 swmm-toolkit==0.17.0
 swmm-api==0.4.77
+pandas>=2
+pyarrow>=17
 pytest>=8

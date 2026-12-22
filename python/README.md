@@ -4,8 +4,9 @@
 |---|---|
 | `swmm_engine.py` | ctypes wrapper around the engine built from this repository |
 | `swmm_tools.py` | edit input files, run, read and compare reports |
+| `swmm_results.py` | save full results as Parquet or CSV tables and load them again |
 | `models/demo_catchment.inp` | small illustrative model (SI units), not a real catchment |
-| `examples/` | four runnable scripts |
+| `examples/` | five runnable scripts |
 | `tests/` | pytest tests |
 
 Commands below are run from the repository root. Example output goes to `python/output/`.
@@ -30,9 +31,30 @@ The library is looked up in `build/`. To use another one, set `SWMM_LIB` to its 
 | `02_edit_inputs.py` | change imperviousness and roughness with swmm-api | no |
 | `03_pyswmm_runtime.py` | add inflow while the simulation runs | no |
 | `04_sensitivity.py` | one-at-a-time sensitivity, parallel runs, CSV output | no |
+| `05_save_results.py` | save all time series of several runs and analyse them afterwards | no |
 
 "Official engine" in the first script means the C code of this repository, which follows EPA's
 `develop` branch (version 5.2.4 plus later fixes).
+
+## Saving results for later analysis
+
+    from swmm_results import save_run, load, load_runs
+
+    save_run("model.inp", "study/base")
+    save_run("model.inp", "study/rough", factors={("CONDUITS", "roughness"): 1.2})
+
+    nodes = load("study", "nodes")   # time, name, depth, ..., total_inflow, flooding, run
+    runs = load_runs("study")        # units, engine, factors, continuity errors
+
+Each run folder holds `model.inp`, `model.rpt`, `model.out`, the tables `nodes`, `links`,
+`subcatchments` and `system` (Parquet by default, `fmt="csv"` for CSV) and `run.json`.
+
+* SWMM saves to `.out` only the objects listed in the `[REPORT]` section. `save_run` sets all
+  three lists to `ALL` in its copy of the input; a plain run of the demo model saves no objects.
+* Series are sampled at `REPORT_STEP` (`report_step="00:01:00"` shortens it). Maxima in the
+  report's summary tables are tracked at every computational step and can be higher.
+* Values are in the units of the model (`flow_units` in `run.json`).
+* Files that the input refers to by relative path (rainfall, climate and so on) are not copied.
 
 ## What can be changed, and when
 
@@ -54,6 +76,7 @@ SWMM keeps global state. Run one simulation per process; `swmm_tools.isolated` s
 | `test_engine.py` | wrapper constants against `swmm5.h`, running, errors, relative paths, runtime inflow |
 | `test_parameters.py` | input rewriting, direction of parameter effects, memory against file changes |
 | `test_cross_engine.py` | this repository's engine against the one shipped with PySWMM |
+| `test_results.py` | saved tables against the `.out` file and the report, loading, both engines |
 | `test_examples.py` | every example runs |
 | `test_epa_models.py` | optional: EPA regression suite models run without errors |
 

@@ -19,6 +19,7 @@ Run examples that need no compiler (PySWMM and swmm-api):
     python python/examples/02_edit_inputs.py
     python python/examples/03_pyswmm_runtime.py
     python python/examples/04_sensitivity.py
+    python python/examples/05_save_results.py
 
 Build the engine from this repository (CMake 3.13+ and a C/C++ compiler), then use it from Python
 and run all tests:
@@ -33,6 +34,7 @@ and run all tests:
 | Change any value written in the input file (sensitivity, calibration, scenarios) | `swmm_tools.modify_inp` (swmm-api) |
 | Interact with a running simulation | PySWMM |
 | Run exactly the C code in this repository | `swmm_engine.Engine` (ctypes) |
+| Save all results for later analysis (Parquet or CSV) | `swmm_results.save_run` |
 
 > **Note:** setting `percent_impervious` in memory through PySWMM has no effect and raises no error.
 > Change it in the input file.
