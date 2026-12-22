@@ -15,7 +15,12 @@ SUITE = os.environ.get("SWMM_NRTESTSUITE")
 MODELS = sorted((Path(SUITE) / "public" / "update_v52").glob("*.inp")) if SUITE else []
 
 
-@pytest.mark.skipif(not MODELS, reason="SWMM_NRTESTSUITE not set")
+@pytest.mark.skipif(not SUITE, reason="SWMM_NRTESTSUITE not set")
+def test_suite_has_models():
+    assert MODELS, "no *.inp files in SWMM_NRTESTSUITE/public/update_v52"
+
+
+@pytest.mark.skipif(not MODELS, reason="no EPA models")
 @pytest.mark.parametrize("model", MODELS, ids=lambda p: p.stem)
 def test_model_runs(library, tmp_path, model):
     shutil.copytree(model.parent, tmp_path / "m")  # some models read neighbouring files
