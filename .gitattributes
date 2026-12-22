@@ -1,0 +1,4 @@
+# EPA GUI sources are kept byte for byte
+gui/Components/** -text
+gui/Epaswmm5/** -text
+gui/readme.txt -text

@@ -28,6 +28,11 @@ Unpack it, open a terminal in the folder that contains `bin` and `python`, and r
 To publish a release: **Actions > Build packages > Run workflow**, enter a new tag such as
 `v5.2.4-grit.1`.
 
+## Graphical user interface
+
+The source code of EPA's Windows GUI is in [gui/](gui/README.md). It needs Delphi to build and is not
+part of the packages above.
+
 ## Quick start with Python
 
 Run examples that need no compiler (PySWMM and swmm-api):
