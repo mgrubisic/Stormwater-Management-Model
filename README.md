@@ -4,8 +4,40 @@ ORD Stormwater-Management-Model Solver
 Stormwater Management Model (aka "SWMM") solver only
 
 
+> **This is a fork** of [USEPA/Stormwater-Management-Model](https://github.com/USEPA/Stormwater-Management-Model).
+> The `python/` directory and the `python-tests` workflow were added here. They are not part of EPA's
+> project and are not endorsed by EPA.
+
 ## Build Status
-[![Build and Test](../../actions/workflows/build-and-test.yml/badge.svg)](../../actions/workflows/build-and-test.yml)
+[![Python and unit tests](../../actions/workflows/python-tests.yml/badge.svg)](../../actions/workflows/python-tests.yml)
+
+## Quick start with Python
+
+Run examples that need no compiler (PySWMM and swmm-api):
+
+    pip install -r python/requirements.txt
+    python python/examples/02_edit_inputs.py
+    python python/examples/03_pyswmm_runtime.py
+    python python/examples/04_sensitivity.py
+
+Build the engine from this repository (CMake 3.13+ and a C/C++ compiler), then use it from Python
+and run all tests:
+
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build --config Release
+    python python/examples/01_official_engine.py
+    python -m pytest python/tests
+
+| Goal | Use |
+|---|---|
+| Change any value written in the input file (sensitivity, calibration, scenarios) | `swmm_tools.modify_inp` (swmm-api) |
+| Interact with a running simulation | PySWMM |
+| Run exactly the C code in this repository | `swmm_engine.Engine` (ctypes) |
+
+> **Note:** setting `percent_impervious` in memory through PySWMM has no effect and raises no error.
+> Change it in the input file.
+
+Details, tests and known issues: [python/README.md](python/README.md).
 
 ## Disclaimer 
 The United States Environmental Protection Agency (EPA) GitHub project code is provided on an "as is" basis and the user assumes responsibility for its use. EPA has relinquished control of the information and no longer has responsibility to protect the integrity, confidentiality, or availability of the information. Any reference to specific commercial products, processes, or services by service mark, trademark, manufacturer, or otherwise, does not constitute or imply their endorsement, recommendation or favoring by EPA. The EPA seal and logo shall not be used in any manner to imply endorsement of any commercial product or activity by EPA or the United States Government.

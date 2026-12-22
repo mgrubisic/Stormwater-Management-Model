@@ -1,0 +1,5 @@
+# versions the examples and tests were written against
+pyswmm==2.2.0
+swmm-toolkit==0.17.0
+swmm-api==0.4.77
+pytest>=8

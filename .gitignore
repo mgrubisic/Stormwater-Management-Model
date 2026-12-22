@@ -10,3 +10,10 @@ nrtests/
 upload/
 
 *_export.h
+
+# Python examples and tests
+python/output/
+__pycache__/
+.pytest_cache/
+build-tests/
+nrtestsuite/
