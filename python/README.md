@@ -102,6 +102,40 @@ The original C++ unit test of the output library (needs Boost.Test):
     cmake --build build-tests --config Debug
     ctest --test-dir build-tests -C Debug --output-on-failure
 
+## Important: storage units in SI models
+
+> [!IMPORTANT]
+> EPA's 5.2.4 and PySWMM up to 2.2.0 (swmm-toolkit 0.17.0) compute wrong depths and outflows for some
+> storage units. The engine of this fork is corrected, so its results differ for these models.
+
+A model is affected if **all three** hold:
+
+1. flow units are SI: `CMS`, `LPS` or `MLD`,
+2. `FLOW_ROUTING` is `STEADY` or `KINWAVE`,
+3. a storage unit has the shape `FUNCTIONAL` with a coefficient and an exponent other than 0 (unless the
+   exponent is 1 or the constant is 0), `CONICAL` or `PYRAMIDAL` with a side slope.
+
+Dynamic wave routing is not affected, nor are `TABULAR`, `CYLINDRICAL` and `PARABOLIC` storage units.
+
+Size of the error in a test model (storage 4 m deep, constant inflow of 100 L/s, 6 hours, kinematic wave):
+
+| Shape | Final depth, EPA 5.2.4 | Final depth, corrected | Peak outflow, EPA 5.2.4 | Peak outflow, corrected |
+|---|---|---|---|---|
+| `FUNCTIONAL 100 0.5 50` | 4.00 m | 3.17 m | 101.8 L/s | 90.6 L/s |
+| `PYRAMIDAL 10 10 2` | 1.09 m | 2.69 m | 53.0 L/s | 83.5 L/s |
+| `CONICAL 10 8 2` | 4.00 m | 3.06 m | 101.8 L/s | 89.0 L/s |
+
+**Cause:** `storage_getDepth()` in `src/solver/node.c` looks for the depth that belongs to a volume. It mixed
+the units of the model with the feet used inside the engine, and passed the number of the storage unit where
+the number of the node was expected.
+
+**Source of the fix:** commit
+[f470f0a](https://github.com/pyswmm/Stormwater-Management-Model/commit/f470f0a54eedb070f21614baaa4b67b5eba6de2a)
+of pyswmm/Stormwater-Management-Model, a port of commit 3d09a10 of HydroCouple/openswmm.engine.
+
+**Check:** `test_storage_depth_belongs_to_the_volume` compares depth and volume with the formula of each shape
+for all three routing methods, in SI and US units. The results of 71 EPA example models did not change.
+
 ## Known issues
 
 * **`percent_impervious` through PySWMM** has no effect (swmm-toolkit 0.17.0).

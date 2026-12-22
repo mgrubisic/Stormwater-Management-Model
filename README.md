@@ -8,6 +8,13 @@ Stormwater Management Model (aka "SWMM") solver only
 > The `python/` directory and the `python-tests` workflow were added here. They are not part of EPA's
 > project and are not endorsed by EPA.
 
+> [!IMPORTANT]
+> **Storage units: this engine gives different, corrected results from EPA's 5.2.4.** With SI flow units
+> (CMS, LPS, MLD), steady or kinematic wave routing and a storage unit of `FUNCTIONAL` (with an exponent),
+> `CONICAL` or `PYRAMIDAL` shape, EPA's engine finds a wrong water depth and outflow. The continuity error
+> in the report can stay near zero, so nothing points to it. Such models computed with EPA SWMM 5.2.4 or
+> with PySWMM up to 2.2.0 (swmm-toolkit 0.17.0) should be run again. [Details and numbers](python/README.md#important-storage-units-in-si-models)
+
 ## Build Status
 [![Build packages](../../actions/workflows/build-packages.yml/badge.svg)](../../actions/workflows/build-packages.yml)
 [![Python and unit tests](../../actions/workflows/python-tests.yml/badge.svg)](../../actions/workflows/python-tests.yml)
@@ -82,4 +89,5 @@ EPA's releases are found at the official [SWMM Website](http://www.epa.gov/water
 The source code here is EPA's `develop` branch: release 5.2.4 plus two later changes that EPA marked
 5.2.5 (a hot start file fix in `hotstart.c`, the flow format in `statsrpt.c`). This fork also fixes
 buffer overflows in `swmm5.c` (finding the folder of the input file) and a crash in `lid.c` (rain
-barrel without a `DRAIN` line). Neither touches the computations. The engine still reports itself as build 5.2.4.
+barrel without a `DRAIN` line). Neither touches the computations. **It also corrects the computed depth of
+storage units** (`node.c`, see the note at the top). The engine still reports itself as build 5.2.4.
