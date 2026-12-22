@@ -43,7 +43,9 @@ class Engine:
 
     _busy = False
 
-    def __init__(self, inp, rpt=None, out=None, lib=None):
+    def __init__(self, inp, rpt=None, out=None, lib=None, write_series=True):
+        """write_series=False leaves the time series tables out of the report file;
+        balances and summary tables are always written."""
         lib = lib or find_library()
         if lib is None:
             raise FileNotFoundError("SWMM library not found: build it with CMake or set SWMM_LIB")
@@ -60,6 +62,7 @@ class Engine:
         self.rpt = Path(rpt).resolve() if rpt else inp.with_suffix(".rpt")
         self.out = Path(out).resolve() if out else self.rpt.with_suffix(".out")
         self._files = [os.fsencode(str(p)) for p in (inp, self.rpt, self.out)]
+        self._write_series = write_series
         self.mass_balance_errors = None  # (runoff %, flow %, quality %), set on exit
 
     def _check(self, code):
@@ -86,7 +89,7 @@ class Engine:
             errors = [C.c_float(), C.c_float(), C.c_float()]
             self._l.swmm_getMassBalErr(*map(C.byref, errors))
             self.mass_balance_errors = tuple(e.value for e in errors)
-            if exc_type is None:
+            if exc_type is None and self._write_series:
                 self._l.swmm_report()
         finally:
             self._l.swmm_close()

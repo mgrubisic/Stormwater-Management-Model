@@ -17,3 +17,7 @@ __pycache__/
 .pytest_cache/
 build-tests/
 nrtestsuite/
+dist/
+*.spec
+engine/
+package/

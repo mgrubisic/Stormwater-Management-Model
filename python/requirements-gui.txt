@@ -1,0 +1,5 @@
+# for the graphical interface (python/swmm_gui)
+PySide6-Essentials>=6.8
+pyqtgraph>=0.13.7
+matplotlib>=3.9
+numpy>=2

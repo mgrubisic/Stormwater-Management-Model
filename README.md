@@ -30,8 +30,11 @@ To publish a release: **Actions > Build packages > Run workflow**, enter a new t
 
 ## Graphical user interface
 
+A new interface in Python (PySide6) for Windows and Linux is being developed in
+[python/swmm_gui/](python/swmm_gui/README.md). GitHub builds it as a program that needs no installation.
+
 The source code of EPA's Windows GUI is in [gui/](gui/README.md). It needs Delphi to build and is not
-part of the packages above.
+part of the packages.
 
 ## Quick start with Python
 

@@ -5,6 +5,7 @@
 | `swmm_engine.py` | ctypes wrapper around the engine built from this repository |
 | `swmm_tools.py` | edit input files, run, read and compare reports |
 | `swmm_results.py` | save full results as Parquet or CSV tables and load them again |
+| `swmm_gui/` | graphical interface, see [its README](swmm_gui/README.md) |
 | `models/demo_catchment.inp` | small illustrative model (SI units), not a real catchment |
 | `examples/` | five runnable scripts |
 | `tests/` | pytest tests |
