@@ -15,12 +15,13 @@ Commands below are run from the repository root. Example output goes to `python/
 
     pip install -r python/requirements.txt
 
-For `swmm_engine.py` also build the engine:
+`swmm_engine.py` also needs the engine. Download a ready-made package (see the [main README](../README.md)),
+which has it in `bin/`, or build it:
 
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release
 
-The library is looked up in `build/`. To use another one, set `SWMM_LIB` to its full path
+The library is looked up in `bin/` and `build/`. To use another one, set `SWMM_LIB` to its full path
 (64-bit Python needs a 64-bit library).
 
 ## Examples
@@ -112,5 +113,7 @@ with `buffer overflow detected`, and long input paths were written past the end 
 ## Continuous integration
 
 `.github/workflows/python-tests.yml` builds the engine and runs the tests on Linux and Windows.
+`.github/workflows/build-packages.yml` builds the downloadable packages and tests them on machines
+without the source code.
 EPA's own `build-and-test.yml` was removed: it needs EPA's private package feed and a Windows
 image that GitHub no longer offers.

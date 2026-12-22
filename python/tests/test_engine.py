@@ -12,7 +12,10 @@ from swmm_tools import peak_outfall_flow, run_engine
 
 
 def test_constants_match_header():
-    header = (REPO / "src/solver/include/swmm5.h").read_text(errors="replace")
+    path = REPO / "src/solver/include/swmm5.h"
+    if not path.is_file():
+        path = REPO / "include/swmm5.h"  # downloaded package
+    header = path.read_text(errors="replace")
     header = re.sub(r"//.*", "", header)
     values = {}
     for body in re.findall(r"enum\w*\s*\w*\s*\{(.*?)\}", header, re.S):

@@ -9,7 +9,24 @@ Stormwater Management Model (aka "SWMM") solver only
 > project and are not endorsed by EPA.
 
 ## Build Status
+[![Build packages](../../actions/workflows/build-packages.yml/badge.svg)](../../actions/workflows/build-packages.yml)
 [![Python and unit tests](../../actions/workflows/python-tests.yml/badge.svg)](../../actions/workflows/python-tests.yml)
+
+## Download a ready-made build
+
+GitHub builds the engine for Windows x64 and Linux x86_64 after every change, so nothing has to be
+compiled locally. Open the newest successful run of
+[Build packages](../../actions/workflows/build-packages.yml?query=branch%3Adevelop+is%3Asuccess) and download
+`swmm-windows-x64` or `swmm-linux-x86_64` at the bottom of the page (needs a GitHub login; kept for
+90 days). Published versions, if any, are under [Releases](../../releases).
+
+Unpack it, open a terminal in the folder that contains `bin` and `python`, and run:
+
+    pip install -r python/requirements.txt
+    python python/examples/01_official_engine.py
+
+To publish a release: **Actions > Build packages > Run workflow**, enter a new tag such as
+`v5.2.4-grit.1`.
 
 ## Quick start with Python
 

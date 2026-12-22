@@ -1,11 +1,12 @@
 """Thin ctypes wrapper around the SWMM engine built from *this* repository.
 
-Build the library first (from the repository root):
+In a package downloaded from GitHub the library is ready in ``bin/``. In a
+checkout of the repository, build it first (from the repository root):
 
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --config Release
 
-The library is searched for in ``build/``; set the environment variable
+The library is searched for in ``bin/`` and ``build/``; set the environment variable
 ``SWMM_LIB`` to use a library located elsewhere. The engine keeps global
 state, so only one simulation can be open per process.
 """
@@ -28,7 +29,7 @@ def find_library():
     if os.environ.get("SWMM_LIB"):
         return Path(os.environ["SWMM_LIB"]).resolve()
     names = ("libswmm5.so", "swmm5.dll", "libswmm5.dylib")
-    folders = ("build/bin/Release", "build/bin", "build/src/solver/Release", "build/src/solver")
+    folders = ("bin", "build/bin/Release", "build/bin", "build/src/solver/Release", "build/src/solver")
     for folder in folders:
         for name in names:
             path = REPO / folder / name

@@ -1,0 +1,130 @@
+name: Build packages
+
+# Builds ready-to-use packages for Windows and Linux. They appear as artifacts of
+# each run. To publish them as a release, start this workflow by hand and enter a
+# new tag, or push a tag that starts with "v".
+
+on:
+  push:
+    branches: [ develop ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ develop ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'New release tag, e.g. v5.2.4-grit.1 (empty: build only)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  OMP_NUM_THREADS: 1
+
+jobs:
+  windows:
+    name: Build (Windows x64)
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Build and install into the package folder
+      shell: bash
+      run: |
+        cmake -S . -B build -A x64 -DCMAKE_INSTALL_PREFIX="$PWD/package/swmm-windows-x64"
+        cmake --build build --config Release
+        cmake --install build --config Release
+        cp -r python README.md package/swmm-windows-x64/
+        echo "commit $GITHUB_SHA" > package/swmm-windows-x64/BUILD_INFO.txt
+        ls package/swmm-windows-x64/bin
+    - uses: actions/upload-artifact@v7
+      with:
+        name: swmm-windows-x64
+        path: package/
+        if-no-files-found: error
+
+  linux:
+    name: Build (Linux x86_64)
+    runs-on: ubuntu-latest
+    # an older system library, so that the result also runs on older distributions
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    steps:
+    - uses: actions/checkout@v7
+    - name: Build and install into the package folder
+      run: |
+        P="$PWD/package/swmm-linux-x86_64"
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$P" '-DCMAKE_INSTALL_RPATH=$ORIGIN'
+        cmake --build build
+        cmake --install build
+        cp -L "$(ldd "$P/bin/libswmm5.so" | awk '/libgomp/ {print $3}')" "$P/bin/libgomp.so.1"
+        cp -r python README.md "$P/"
+        echo "commit $GITHUB_SHA" > "$P/BUILD_INFO.txt"
+        ls "$P/bin"
+        # tar keeps the executable bit, which artifacts lose
+        tar -czf swmm-linux-x86_64.tar.gz -C package swmm-linux-x86_64
+    - uses: actions/upload-artifact@v7
+      with:
+        name: swmm-linux-x86_64
+        path: swmm-linux-x86_64.tar.gz
+        if-no-files-found: error
+
+  test:
+    name: Test package (${{ matrix.os }})
+    needs: [ windows, linux ]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { os: windows-latest, package: swmm-windows-x64 }
+        - { os: ubuntu-latest, package: swmm-linux-x86_64 }
+        - { os: ubuntu-22.04, package: swmm-linux-x86_64 }
+    defaults:
+      run:
+        shell: bash
+    # no checkout and no compiling: only what a user gets
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: ${{ matrix.package }}
+    - if: runner.os == 'Linux'
+      run: tar -xzf swmm-linux-x86_64.tar.gz
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.13'
+    - name: Run the command line engine
+      working-directory: ${{ matrix.package }}
+      run: |
+        mkdir -p python/output
+        ./bin/runswmm python/models/demo_catchment.inp python/output/demo.rpt python/output/demo.out
+        grep "Outfall Loading Summary" python/output/demo.rpt
+    - name: Run the Python tests against the packaged engine
+      working-directory: ${{ matrix.package }}
+      env:
+        SWMM_REQUIRE_LIB: 1
+      run: |
+        python -m pip install -r python/requirements.txt
+        python python/examples/01_official_engine.py
+        python -m pytest python/tests -q -rxXs
+
+  release:
+    name: Publish release
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        path: files
+    - name: Create the release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ inputs.tag || github.ref_name }}
+      run: |
+        (cd files/swmm-windows-x64 && zip -qr ../../swmm-windows-x64.zip swmm-windows-x64)
+        gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" \
+          --notes "SWMM engine and Python tools for Windows x64 and Linux x86_64, built from commit $GITHUB_SHA. Unofficial build of a fork, not an EPA release." \
+          swmm-windows-x64.zip files/swmm-linux-x86_64/swmm-linux-x86_64.tar.gz
