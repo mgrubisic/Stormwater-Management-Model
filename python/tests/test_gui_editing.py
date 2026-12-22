@@ -180,6 +180,7 @@ def test_lid_reduces_the_runoff(app, library, drawn):  # noqa: F811
         ok(form)
         written, layers, _ = data.read_lid(drawn.document, f"Lid{kind}")
         assert written == kind and set(layers) <= set(data.LID_TYPES[kind][1])
+        assert kind != "RB" or "DRAIN" in layers  # the engine can crash without it
         form = forms.LidUsageForm(drawn, "S1")
         form.grid.set_rows([[f"Lid{kind}", "4", "500", "20", "0", "80", "0", "", "", ""]])
         ok(form)

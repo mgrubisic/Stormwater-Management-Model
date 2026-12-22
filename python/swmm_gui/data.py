@@ -344,8 +344,11 @@ def write_lid(document, name, kind, layers, removals):
             elif number(value or "0", f"{layer.capitalize()}, {label}") < 0:
                 raise ValueError(f"{layer.capitalize()}, {label} cannot be negative")
         if layer not in before and not float(row[0] or 0) and \
-                (layer == "DRAIN" or (kind, layer) == ("PP", "SOIL")):
-            continue  # a control may do without these layers
+                ((layer == "DRAIN" and kind != "RB") or (kind, layer) == ("PP", "SOIL")):
+            # A control may do without these layers. Only a rain barrel always gets its
+            # drain line: without it the engine looks up a curve that does not exist
+            # (drain.qCurve in src/solver/lid.c) and can crash.
+            continue
         old = before.get(layer, [])
         optional = {"PAVEMENT": 5, "STORAGE": 4, "DRAIN": 4}.get(layer, len(row))
         while len(row) > max(optional, len(old)) and row[-1] in ("", "0", "NO"):

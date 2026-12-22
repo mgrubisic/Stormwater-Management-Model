@@ -106,6 +106,9 @@ The original C++ unit test of the output library (needs Boost.Test):
 
 * **`percent_impervious` through PySWMM** has no effect (swmm-toolkit 0.17.0).
   It is marked as an expected failure in the tests.
+* **Rain barrel (LID type RB) without a `DRAIN` line** can crash the engine: it then reads a curve
+  that does not exist (`drain.qCurve` in `lid.c`). Give the line, with coefficient 0 if there is no
+  drain. The Python interface always writes it.
 * **Long names of external files**: SWMM cuts folder plus file name at 258 characters.
 
 Fixed in this fork, still present in EPA's 5.2.4: `runswmm` with relative paths on Linux could stop
