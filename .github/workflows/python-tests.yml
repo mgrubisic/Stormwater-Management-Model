@@ -20,12 +20,12 @@ jobs:
         os: [ ubuntu-latest, windows-latest ]
         python: [ '3.11', '3.13' ]
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
+    - uses: actions/checkout@v7
       with:
         repository: USEPA/swmm-nrtestsuite
         path: nrtestsuite
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python }}
     - name: Build engine
@@ -44,7 +44,7 @@ jobs:
     name: C++ unit test (ubuntu)
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Install Boost.Test
       run: sudo apt-get update && sudo apt-get install -y libboost-test-dev
     - name: Build and test

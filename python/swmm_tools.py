@@ -8,21 +8,75 @@ DEMO_MODEL = Path(__file__).resolve().parent / "models" / "demo_catchment.inp"
 OUTPUT_DIR = Path(__file__).resolve().parent / "output"
 
 
-def modify_inp(source, target, factors):
-    """Multiply input parameters for all objects of a section and write a new file.
+def _is_relative(name):
+    """Same rule as isRelativePath() in src/solver/swmm5.c."""
+    return ":" not in name and not name.startswith(("/", "\\"))
 
-    factors: {(SECTION, attribute): multiplier}, for example
-    {("SUBCATCHMENTS", "imperviousness"): 1.2, ("CONDUITS", "roughness"): 0.8}
-    """
-    from swmm_api import read_inp_file
 
-    model = read_inp_file(str(source))
+def _locate(folder, name):
+    """Full path of an external file; accepts Windows separators on other systems."""
+    path = (folder / name).resolve()
+    if not path.is_file() and "\\" in name:
+        other = (folder / name.replace("\\", "/")).resolve()
+        if other.is_file():
+            return other
+    return path
+
+
+def _section(model, name):
+    """A section of the input, or {} if the model does not have it."""
+    return (model[name] or {}) if name in model else {}
+
+
+def _external_references(model):
+    """Yield (name, setter, is_output) for every external file named in the input."""
+    for section in ("RAINGAGES", "TIMESERIES"):
+        for obj in _section(model, section).values():
+            name = getattr(obj, "filename", None)
+            if isinstance(name, str) and name:
+                yield name, (lambda new, obj=obj: setattr(obj, "filename", new)), False
+
+    climate = _section(model, "TEMPERATURE")
+    entry = climate.get("FILE")
+    if isinstance(entry, str) and entry:
+        yield entry, (lambda new: climate.__setitem__("FILE", new)), False
+    elif isinstance(entry, (list, tuple)) and entry:
+        yield entry[0], (lambda new: climate.__setitem__("FILE", [new, *entry[1:]])), False
+
+    files = _section(model, "FILES")
+    for key, name in list(files.items()):
+        yield name, (lambda new, key=key: files.__setitem__(key, new)), key.upper().startswith("SAVE")
+
+
+def _apply_factors(model, factors):
     for (section, attribute), factor in factors.items():
+        if not _section(model, section):
+            raise KeyError(f"section [{section}] is missing or empty")
         for obj in model[section].values():
             value = getattr(obj, attribute) * factor
             if attribute == "imperviousness":
                 value = min(value, 100.0)
             setattr(obj, attribute, value)
+
+
+def modify_inp(source, target, factors):
+    """Multiply input parameters for all objects of a section and write a new file.
+
+    factors: {(SECTION, attribute): multiplier}, for example
+    {("SUBCATCHMENTS", "imperviousness"): 1.2, ("CONDUITS", "roughness"): 0.8}
+
+    If the target is in another folder, relative names of external files that the
+    model reads become absolute. Files that it saves stay relative to the target.
+    """
+    from swmm_api import read_inp_file
+
+    source_dir = Path(source).resolve().parent
+    model = read_inp_file(str(source))
+    _apply_factors(model, factors)
+    if source_dir != Path(target).resolve().parent:
+        for name, assign, is_output in _external_references(model):
+            if _is_relative(name) and not is_output:
+                assign(str(_locate(source_dir, name)))
     model.write_file(str(target))
     return Path(target)
 

@@ -2,7 +2,6 @@
 
     python python/examples/02_edit_inputs.py [model.inp]
 """
-import shutil
 import sys
 from pathlib import Path
 
@@ -14,7 +13,7 @@ from swmm_tools import (DEMO_MODEL, OUTPUT_DIR, isolated, modify_inp,  # noqa: E
 def main():
     model = Path(sys.argv[1]) if len(sys.argv) > 1 else DEMO_MODEL
     OUTPUT_DIR.mkdir(exist_ok=True)
-    base = Path(shutil.copy(model, OUTPUT_DIR / "02_base.inp"))
+    base = modify_inp(model, OUTPUT_DIR / "02_base.inp", {})
     variant = modify_inp(base, OUTPUT_DIR / "02_variant.inp",
                          {("SUBCATCHMENTS", "imperviousness"): 1.2,
                           ("CONDUITS", "roughness"): 1.1})

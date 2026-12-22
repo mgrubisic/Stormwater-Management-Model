@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from swmm_results import load, load_runs, save_run
+from swmm_results import _continuity_errors, load, load_runs, save_run
 from swmm_tools import isolated, peak_outfall_flow
 
 ROWS = {"nodes": 4 * 72, "links": 3 * 72, "subcatchments": 3 * 72, "system": 72}
@@ -68,3 +68,63 @@ def test_repository_engine_gives_the_same_tables(library, demo, tmp_path):
         pd.testing.assert_frame_equal(pd.read_parquet(ours / f"{table}.parquet"),
                                       pd.read_parquet(theirs / f"{table}.parquet"),
                                       check_exact=False, rtol=5e-3, atol=1e-2)
+
+
+def test_rerun_in_another_format_replaces_old_results(demo, tmp_path):
+    folder = tmp_path / "study" / "a"
+    isolated(save_run, demo, folder)
+    before = load(tmp_path / "study", "nodes")["total_inflow"].max()
+    isolated(save_run, demo, folder, {("SUBCATCHMENTS", "imperviousness"): 1.5}, "pyswmm", "csv")
+    assert load(tmp_path / "study", "nodes")["total_inflow"].max() > 1.1 * before
+    assert not list(folder.glob("*.parquet"))
+
+
+def test_failed_rerun_leaves_no_loadable_results(demo, tmp_path):
+    folder = tmp_path / "study" / "a"
+    isolated(save_run, demo, folder)
+    demo.write_text(demo.read_text().replace("J1    J2", "J1    XX"))
+    with pytest.raises(Exception, match="ERROR 200"):
+        isolated(save_run, demo, folder)
+    assert load_runs(tmp_path / "study").empty
+
+
+def test_invalid_request_keeps_old_results(demo, tmp_path):
+    folder = tmp_path / "study" / "a"
+    isolated(save_run, demo, folder)
+    with pytest.raises(AttributeError):
+        isolated(save_run, demo, folder, {("CONDUITS", "no_such_attribute"): 1.2})
+    assert len(load_runs(tmp_path / "study")) == 1
+
+
+def test_external_files_are_saved_with_the_run(demo, external_model, tmp_path):
+    folder = isolated(save_run, external_model, tmp_path / "run")
+    assert (folder / "external" / "storm.dat").is_file()
+    plain = isolated(save_run, demo, tmp_path / "plain")
+    pd.testing.assert_frame_equal(pd.read_parquet(folder / "nodes.parquet"),
+                                  pd.read_parquet(plain / "nodes.parquet"))
+    # the saved run is self-contained: it can be moved and repeated in place
+    moved = (tmp_path / "run").rename(tmp_path / "moved")
+    (external_model.parent / "rain data" / "storm.dat").unlink()
+    isolated(save_run, moved / "model.inp", moved)
+    pd.testing.assert_frame_equal(pd.read_parquet(moved / "nodes.parquet"),
+                                  pd.read_parquet(plain / "nodes.parquet"))
+
+
+def test_missing_external_file_is_named(external_model, tmp_path):
+    (external_model.parent / "rain data" / "storm.dat").unlink()
+    with pytest.raises(FileNotFoundError, match="storm.dat"):
+        save_run(external_model, tmp_path / "run")
+
+
+def test_continuity_errors_of_many_pollutants():
+    block = "  {} lbs\n  *****\n  Continuity Error (%) ..... {}\n"
+    text = (block.format("Runoff Quantity Continuity", "-0.5")
+            + block.format("Runoff Quality Continuity", "1.0 2.0 3.0 4.0 5.0")
+            + block.format("Runoff Quality Continuity", "-6.0"))
+    errors = _continuity_errors(text, list("abcdef"))
+    assert errors == {"runoff": -0.5, "runoff_quality": dict(zip("abcdef", [1, 2, 3, 4, 5, -6]))}
+
+
+def test_unknown_table_is_an_error(tmp_path):
+    with pytest.raises(ValueError, match="nodes"):
+        load(tmp_path, "node")

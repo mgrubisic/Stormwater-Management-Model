@@ -1,4 +1,5 @@
 """The engine built from this repository, driven through swmm_engine."""
+import os
 import re
 import subprocess
 import sys
@@ -69,12 +70,33 @@ def test_inflow_can_be_changed_while_running(library, demo):
     assert peak(50.0) > peak(0.0) + 25.0
 
 
-@pytest.mark.xfail(sys.platform.startswith("linux"), strict=False,
-                   reason="runswmm can abort with relative paths when built with _FORTIFY_SOURCE")
-def test_command_line_with_relative_paths(library, demo):
+def run_command_line(library, inp, cwd):
     exe = library.parent / ("runswmm.exe" if sys.platform == "win32" else "runswmm")
     if not exe.is_file():
         pytest.skip("runswmm not found next to the library")
-    done = subprocess.run([str(exe), demo.name, "demo.rpt", "demo.out"], cwd=demo.parent)
+    done = subprocess.run([str(exe), str(inp), "demo.rpt", "demo.out"], cwd=cwd)
     assert done.returncode == 0
-    assert "Outfall Loading Summary" in (demo.parent / "demo.rpt").read_text(errors="replace")
+    return peak_outfall_flow(cwd / "demo.rpt")
+
+
+def test_command_line_with_relative_paths(library, demo):
+    assert run_command_line(library, demo.name, demo.parent) > 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows limits path lengths")
+def test_path_longer_than_the_engine_buffers(library, demo):
+    folder = demo.parent.joinpath(*["x" * 100] * 4)
+    folder.mkdir(parents=True)
+    long = folder / "m.inp"
+    long.write_text(demo.read_text())
+    assert run_command_line(library, long, demo.parent) > 0
+    assert run_command_line(library, long.relative_to(demo.parent), demo.parent) > 0
+
+
+def test_external_file_is_found_next_to_the_input(library, external_model, tmp_path):
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    # as_posix(): forward slashes, on Windows too
+    absolute = run_command_line(library, external_model.as_posix(), other)
+    relative = run_command_line(library, os.path.relpath(external_model, other), other)
+    assert absolute == relative > 0

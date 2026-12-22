@@ -53,8 +53,8 @@ class Engine:
         l.swmm_setValue.argtypes = [C.c_int, C.c_int, C.c_double]
         l.swmm_getName.restype = None
         l.swmm_getName.argtypes = [C.c_int, C.c_int, C.c_char_p, C.c_int]
-        # Absolute paths on purpose: on Linux, relative paths can abort the
-        # process (see "Known issues" in the README).
+        # Absolute paths on purpose: with EPA's original code, relative paths can
+        # abort the process on Linux (fixed in this fork, see the README).
         inp = Path(inp).resolve()
         self.rpt = Path(rpt).resolve() if rpt else inp.with_suffix(".rpt")
         self.out = Path(out).resolve() if out else self.rpt.with_suffix(".out")

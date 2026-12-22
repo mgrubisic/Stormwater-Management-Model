@@ -9,27 +9,15 @@
 --->
 
 
-## Unit Testing SWMM locally on Windows
+## Unit Testing SWMM
 
-### Dependencies
+Needed: the build tools listed in [Build.md](../Build.md) and Boost.Test (`libboost-test-dev` on
+Ubuntu). From the repository root:
 
-Before the project can be built and tested the required dependencies must be installed.
-
-**Summary of Build Dependencies: Windows**
-
-  - Build
-      - Build Tools for Visual Studio 2017
-      - CMake 3.13
-
-  - Unit Test
-      - Boost 1.67.0 (installed in default location "C:\\local")
-
-
-
-### Build and Unit Test
-
-SWMM can be built and unit tests run with one simple command.
 ```
-\> cd swmm
-\swmm>tools\make.cmd /t
+cmake -S . -B build-tests -DBUILD_TESTS=ON
+cmake --build build-tests --config Debug
+ctest --test-dir build-tests -C Debug --output-on-failure
 ```
+
+The Python tests are described in [python/README.md](../python/README.md).

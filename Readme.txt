@@ -1,8 +1,8 @@
-CONTENTS OF SWMM522_ENGINE.ZIP
-==============================
+SWMM 5.2 ENGINE SOURCE CODE
+===========================
 
-The 'src' folder of this archive contains the C source code for
-version 5.2.2 of the Storm Water Management Model's computational
+The 'src' folder of this repository contains the C source code for
+version 5.2.4 (with later changes, see README.md) of the Storm Water Management Model's computational
 engine. Consult the included 'Roadmap.txt' file for an overview of
 the various code modules. The code can be compiled into both a shared
 object library and a command line executable. Under Windows, the 
@@ -16,7 +16,7 @@ check if the required version is installed on your system, enter
 
     cmake --version
 
-from a console window and check that the version is 3.5 or higher.
+from a console window and check that the version is 3.13 or higher.
 
 To build the SWMM 5.2 engine library and its command line executable
 using CMake and the Microsoft Visual Studio C compiler on Windows:
@@ -37,11 +37,12 @@ where <compiler> is the name of the Visual Studio compiler being used
 in double quotes (e.g., "Visual Studio 15 2017" or "Visual Studio 16 2019")
 and <platform> is Win32 for a 32-bit build or x64 for a 64-bit build.
 The resulting engine DLL (swmm5.dll) and command line executable
-(runswmm.exe) will appear in the build\Release directory.
+(runswmm.exe) will appear in the build\bin\Release directory.
 
 For other platforms, such as Linux or MacOS, Step 3 can be replaced with:
-      cmake ..
+      cmake -DCMAKE_BUILD_TYPE=Release ..
       cmake --build .
 
 The resulting shared object library (libswmm5.so) and command line executable
-(runswmm) will appear in the build directory. 
+(runswmm) will appear in the build/bin/Release directory.
+ 

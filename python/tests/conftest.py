@@ -16,6 +16,20 @@ def demo(tmp_path):
     return Path(shutil.copy(DEMO_MODEL, tmp_path / "demo.inp"))
 
 
+@pytest.fixture
+def external_model(tmp_path):
+    """The demo model with its rain in an external file with a relative name."""
+    folder = tmp_path / "external model"
+    (folder / "rain data").mkdir(parents=True)
+    head, tail = DEMO_MODEL.read_text().split("[TIMESERIES]")
+    storm, report = tail.split("[REPORT]")
+    rows = [ln.split()[1:] for ln in storm.splitlines() if ln.startswith("STORM")]
+    (folder / "rain data" / "storm.dat").write_text("".join(f"{t} {v}\n" for t, v in rows))
+    inp = folder / "m.inp"
+    inp.write_text(f'{head}[TIMESERIES]\nSTORM FILE "rain data/storm.dat"\n\n[REPORT]{report}')
+    return inp
+
+
 @pytest.fixture(scope="session")
 def library():
     """The engine built from this repository; skip if it has not been built.

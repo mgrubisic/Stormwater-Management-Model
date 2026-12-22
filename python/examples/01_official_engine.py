@@ -2,7 +2,6 @@
 
     python python/examples/01_official_engine.py [model.inp]
 """
-import shutil
 import sys
 from pathlib import Path
 
@@ -12,9 +11,8 @@ from swmm_tools import DEMO_MODEL, OUTPUT_DIR  # noqa: E402
 
 model = Path(sys.argv[1]) if len(sys.argv) > 1 else DEMO_MODEL
 OUTPUT_DIR.mkdir(exist_ok=True)
-inp = shutil.copy(model, OUTPUT_DIR / "01_model.inp")
 
-with Engine(inp) as sim:
+with Engine(model, OUTPUT_DIR / "01_model.rpt") as sim:
     nodes = sim.names(NODE)
     peak = dict.fromkeys(nodes, 0.0)
     print("engine version:", sim.version)

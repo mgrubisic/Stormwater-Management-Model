@@ -4,7 +4,6 @@
 """
 import csv
 import multiprocessing
-import shutil
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -21,7 +20,7 @@ FACTORS = (0.8, 1.2)
 def main():
     model = Path(sys.argv[1]) if len(sys.argv) > 1 else DEMO_MODEL
     OUTPUT_DIR.mkdir(exist_ok=True)
-    base = Path(shutil.copy(model, OUTPUT_DIR / "04_base.inp"))
+    base = modify_inp(model, OUTPUT_DIR / "04_base.inp", {})
 
     cases = [("base", "", 1.0, base)]
     for section, attribute in PARAMETERS:

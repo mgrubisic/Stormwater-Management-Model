@@ -42,6 +42,9 @@
 //   - Prevented possible infinite loop if swmm_step() called when ErrorCode > 0.
 //   - Prevented early exit from swmm_end() when ErrorCode > 0.
 //   - Support added for relative file names.
+//   Fork mgrubisic/Stormwater-Management-Model (not part of an EPA build):
+//   - Prevented buffer overflows in getAbsolutePath().
+//   - Input file names with '/' as path delimiter now supported on Windows.
 //-----------------------------------------------------------------------------
 #define _CRT_SECURE_NO_DEPRECATE
 
@@ -1572,44 +1575,60 @@ void getAbsolutePath(const char* fname, char* absPath, size_t size)
 //
 //  Input:   fname = a file name
 //           absPath = string to hold the absolute path
-//           size = max. size of absPath
+//           size = max. size of absPath (including the null terminator)
 //  Output:  absPath = string containing absolute path of fname
 //                     (including ending path delimiter)
 //  Purpose: finds the full path of the directory for file fname
+//  Note:    a path that does not fit into absPath is truncated.
 //
 {
-    char* endOfDir;
+    char* fullPath = NULL;        // full path name allocated by system call
+    const char* path = fname;     // path name to be used
+    const char* endOfDir;
+    size_t n;
 
-    // --- case of empty file anme
-    if (fname == NULL || strlen(fname) == 0)
+    // --- case of empty file name
+    if (fname == NULL || strlen(fname) == 0 || size == 0)
         return;
 
     // --- if fname has a relative path then retrieve its full path
     if (isRelativePath(fname))
     {
         #ifdef WINDOWS
-            GetFullPathName((LPCSTR)fname, (DWORD)size, (LPSTR)absPath, NULL);
+            DWORD len = GetFullPathNameA(fname, 0, NULL, NULL);
+            if (len > 0) fullPath = (char *) malloc(len);
+            if (fullPath)
+            {
+                n = GetFullPathNameA(fname, len, fullPath, NULL);
+                if (n == 0 || n >= len)
+                {
+                    free(fullPath);
+                    fullPath = NULL;
+                }
+            }
         #else
-            realpath(fname, absPath);
+            // realpath() can need PATH_MAX characters, so let it allocate them
+            fullPath = realpath(fname, NULL);
         #endif
+        if (fullPath) path = fullPath;
     }
 
-    // --- otherwise copy fname to absPath
-    else
-    {
-        sstrncpy(absPath, fname, strlen(fname));
-    }
-
-    // --- trim file name portion of absPath
+    // --- find length of path without its file name portion
+    endOfDir = strrchr(path, '/');
     #ifdef WINDOWS
-        endOfDir = strrchr(absPath, '\\');
-    #else
-        endOfDir = strrchr(absPath, '/');
-    #endif
-    if (endOfDir)
     {
-        *(endOfDir+1) =  '\0';
+        const char* backslash = strrchr(path, '\\');
+        if (backslash && (!endOfDir || backslash > endOfDir))
+            endOfDir = backslash;
     }
+    #endif
+    n = endOfDir ? (size_t)(endOfDir - path) + 1 : 0;
+
+    // --- copy directory portion to absPath
+    if (n > size - 1) n = size - 1;
+    memcpy(absPath, path, n);
+    absPath[n] = '\0';
+    free(fullPath);
 }
 
 //=============================================================================

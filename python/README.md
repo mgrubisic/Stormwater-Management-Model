@@ -46,15 +46,24 @@ The library is looked up in `build/`. To use another one, set `SWMM_LIB` to its 
     nodes = load("study", "nodes")   # time, name, depth, ..., total_inflow, flooding, run
     runs = load_runs("study")        # units, engine, factors, continuity errors
 
+A folder may be used again: results of the earlier run are removed first, and `load` reads only
+runs that finished.
+
 Each run folder holds `model.inp`, `model.rpt`, `model.out`, the tables `nodes`, `links`,
-`subcatchments` and `system` (Parquet by default, `fmt="csv"` for CSV) and `run.json`.
+`subcatchments` and `system` (Parquet by default, `fmt="csv"` for CSV) and `run.json`
+(units, engine and package versions, factors, continuity errors, file hashes).
 
 * SWMM saves to `.out` only the objects listed in the `[REPORT]` section. `save_run` sets all
   three lists to `ALL` in its copy of the input; a plain run of the demo model saves no objects.
 * Series are sampled at `REPORT_STEP` (`report_step="00:01:00"` shortens it). Maxima in the
   report's summary tables are tracked at every computational step and can be higher.
+* Very large outputs need a lot of memory: a 0.5 GB `.out` file took about 6 GB. A longer
+  `REPORT_STEP` helps.
 * Values are in the units of the model (`flow_units` in `run.json`).
-* Files that the input refers to by relative path (rainfall, climate and so on) are not copied.
+* External files that the model reads by a relative name (rainfall, climate, time series, hot start)
+  are copied to `external/`, so the folder can be moved and run again. Names given as absolute paths
+  are left as they are. RDII interface files get absolute names, because SWMM looks them up
+  in the current directory. Report files of LID units are not redirected.
 
 ## What can be changed, and when
 
@@ -94,15 +103,14 @@ The original C++ unit test of the output library (needs Boost.Test):
 ## Known issues
 
 * **`percent_impervious` through PySWMM** has no effect (swmm-toolkit 0.17.0).
-* **`runswmm` with relative paths on Linux** can stop with `buffer overflow detected` when the
-  compiler enables `_FORTIFY_SOURCE` (default on Ubuntu for optimized builds). Pass absolute
-  paths. `swmm_engine.Engine` already does.
+  It is marked as an expected failure in the tests.
+* **Long names of external files**: SWMM cuts folder plus file name at 258 characters.
 
-Both are marked as expected failures in the tests.
+Fixed in this fork, still present in EPA's 5.2.4: `runswmm` with relative paths on Linux could stop
+with `buffer overflow detected`, and long input paths were written past the end of a buffer.
 
 ## Continuous integration
 
 `.github/workflows/python-tests.yml` builds the engine and runs the tests on Linux and Windows.
-GitHub disables Actions in new forks; enable them once on the repository's **Actions** tab.
-The older `build-and-test.yml` depends on EPA's private package feed, so it now runs only when
-started by hand.
+EPA's own `build-and-test.yml` was removed: it needs EPA's private package feed and a Windows
+image that GitHub no longer offers.

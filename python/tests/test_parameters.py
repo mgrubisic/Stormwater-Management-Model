@@ -39,3 +39,14 @@ def test_memory_change_equals_file_change(demo, attribute):
                                        "if this passes, the limitation is fixed: update the docs")
 def test_memory_change_of_imperviousness(demo):
     compare_memory_with_file(demo, "imperviousness", "percent_impervious")
+
+
+def test_external_files_are_found_from_another_folder(external_model, tmp_path):
+    copy = modify_inp(external_model, tmp_path / "copy.inp", {})
+    assert report_differences(isolated(run_pyswmm, external_model),
+                              isolated(run_pyswmm, copy), rel=0, abs_=0) == []
+
+
+def test_unknown_section_is_an_error(demo):
+    with pytest.raises(KeyError):
+        modify_inp(demo, demo.with_name("x.inp"), {("SUBCATCHMENT", "width"): 1.2})
