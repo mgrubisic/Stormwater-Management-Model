@@ -1,8 +1,8 @@
 # Python interface for SWMM
 
 A new interface written in Python with PySide6 (Qt), as a free replacement for EPA's Delphi GUI.
-It works on Windows and Linux and uses the engine of this repository. **Phases 1 and 2** are done:
-models can be made, edited, run and analysed. It is not yet a full replacement.
+It works on Windows and Linux and uses the engine of this repository. **Phases 1 and 2** and
+the first part of phase 3 are done: models can be made, edited, run and analysed. It is not yet a full replacement.
 
 ## Start
 
@@ -31,6 +31,47 @@ engine:
   pollutant and dry weather inflows, RDII, treatment.
 * LID: all eight types with their layers and pollutant removals, and their use in subcatchments.
 
+* Longitudinal profile between any two nodes, with the water level at the time of the map slider
+  and the highest water level; export as PNG, PDF, SVG or CSV.
+* Marking everything upstream (with the contributing area) or downstream of an object.
+* Comparison with another model file: what was added, removed or changed, without layout and
+  comments; export as CSV.
+* Export for GIS: shapefiles, GeoJSON, or a web map in one HTML page, with the peaks of the run.
+* Runs controlled by a Python script through PySWMM (real-time control).
+
+## Projects of github.com/pyswmm
+
+The interface keeps the engine of this fork for its runs and adds:
+
+| Project | Used for |
+|---|---|
+| [swmmio](https://github.com/pyswmm/swmmio) (MIT) | drawing the longitudinal profile, GeoJSON objects, the web map |
+| [PySWMM](https://github.com/pyswmm/pyswmm) (BSD 2-Clause) with swmm-toolkit | runs with a control script |
+| [pyswmm/Stormwater-Management-Model](https://github.com/pyswmm/Stormwater-Management-Model) | the [correction of storage units](../README.md#important-storage-units-in-si-models) in our engine |
+
+They are installed as packages and not copied, so their updates arrive with `pip install -U`.
+
+Parts of swmmio 0.8.7 are left out on purpose, because they gave wrong answers on EPA's example models:
+its model comparison reports changes that do not exist in sections with several lines per object
+(right for 30 of 69 models), and its report tables can return rows of another table, such as outfalls
+as surcharged nodes. Comparison, tracing and peaks are computed here instead.
+
+### Control with Python
+
+*Simulation > Run with Python control (PySWMM)* opens a script with the functions `start`, `control` and
+`end`. `control` is called every `EVERY` seconds of simulated time:
+
+    EVERY = 60
+
+    def control(sim, nodes, links):
+        links["OR1"].target_setting = 0.2 if nodes["J5"].depth > 1.5 else 1.0
+
+What the script prints appears at the end of the report. Such a run uses the engine inside PySWMM (EPA
+5.2.4), which does **not** have the storage correction; the program recognises affected models and asks
+first. Calling `control` at fixed intervals shifts the routing steps, so results can differ slightly from
+a plain run (about 0.1 % for the demo model with `EVERY = 60`); with `EVERY = None` they are the same. In the packaged program, scripts can
+import only the libraries that the program contains.
+
 ## Drawing
 
 | Tool | Use |
@@ -57,7 +98,7 @@ EPA's GUI uses the commercial TeeChart library. Here two free libraries share th
 |---|---|
 | Time series, two axes | done |
 | Scatter | done |
-| Longitudinal profile with animation | phase 3 |
+| Longitudinal profile with animation | done |
 | Comparison with observed data | phase 3 |
 | Event statistics: histogram, frequency | phase 3 |
 | Curves, patterns, transects, cross-section shapes | done, in their forms |
@@ -66,8 +107,8 @@ Any graph can also be exported as CSV.
 
 ## Not yet
 
-**Phase 3**: forms for groundwater, snow, climate, unit hydrographs, streets and inlets, control rules;
-longitudinal profiles, event statistics, observed data, backdrop images, printing.
+**Rest of phase 3**: forms for groundwater, snow, climate, unit hydrographs, streets and inlets, control rules;
+event statistics, observed data, backdrop images, printing.
 
 Until then use the section editor, or EPA's GUI: both programs use the same files.
 
@@ -81,6 +122,7 @@ Until then use the section editor, or EPA's GUI: both programs use the same file
 | `data.py`, `forms.py` | series, curves, options, water quality, LID and their forms |
 | `results.py` | reader for the binary results |
 | `runner.py` | engine process |
+| `network.py`, `profile.py`, `gis.py` | tracing, comparison, profile, GIS export |
 | `mapview.py`, `plots.py`, `tables.py`, `app.py` | the windows |
 
 The tests write every EPA example model back byte for byte, compare runs from the interface with

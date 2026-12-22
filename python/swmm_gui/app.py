@@ -13,12 +13,13 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDockWidget, 
                                QSlider, QTableWidget, QTableWidgetItem, QTabWidget, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from . import __version__, forms, objects, schema
+from . import __version__, forms, gis, network, objects, schema
 from .document import Document, is_relative
 from .mapview import KIND_OF, MapView, color_of
 from .plots import GraphPanel
+from .profile import ProfilePanel
 from .results import Results
-from .runner import Run
+from .runner import TEMPLATE, Run
 from .tables import SectionEditor, TablePanel
 
 TITLE = "SWMM (Python interface)"
@@ -136,6 +137,8 @@ class MainWindow(QMainWindow):
         for widget, title in ((page, "Map"), (self.graph, "Graph"), (self.table, "Table"),
                               (report, "Report")):
             self.tabs.addTab(widget, title)
+        self.profile = ProfilePanel(self)
+        self.tabs.addTab(self.profile, "Profile")
         self.setCentralWidget(self.tabs)
         self.map.picked.connect(self.select)
         self.map.activated.connect(self.plot_object)
@@ -143,7 +146,7 @@ class MainWindow(QMainWindow):
         self.map.reshaped.connect(self.reshape)
         self.map.hint.connect(self.say)
         self.map.hovered.connect(lambda x, y: self.position.setText(f"{x:.2f}, {y:.2f}"))
-        for panel in (self.graph, self.table):
+        for panel in (self.graph, self.table, self.profile):
             panel.message.connect(self.say)
         self.bar = QProgressBar()
         self.bar.setMaximumWidth(220)
@@ -259,8 +262,20 @@ class MainWindow(QMainWindow):
         action(quality, "New LID control…", lambda: self.new_data("LID_CONTROLS"))
         run = self.menuBar().addMenu("&Simulation")
         self.run_action = action(run, "&Run", self.start_run, QKeySequence("F9"))
+        self.script = TEMPLATE
+        action(run, "Run with &Python control (PySWMM)…", self.run_script)
         self.stop_action = action(run, "&Stop", self.stop_run, QKeySequence("Shift+F9"))
         self.stop_action.setEnabled(False)
+        net = self.menuBar().addMenu("&Network")
+        action(net, "Mark everything &upstream", lambda: self.trace(True), QKeySequence("Ctrl+U"))
+        action(net, "Mark everything &downstream", lambda: self.trace(False),
+               QKeySequence("Ctrl+D"))
+        action(net, "&Clear marks", lambda: self.map.mark(set()))
+        net.addSeparator()
+        action(net, "Longitudinal &profile", lambda: self.tabs.setCurrentWidget(self.profile))
+        action(net, "Compare with another &model…", self.compare_dialog)
+        net.addSeparator()
+        action(net, "Export for &GIS or web map…", self.gis_dialog)
         view = self.menuBar().addMenu("&View")
         for dock in self.docks:
             view.addAction(dock.toggleViewAction())
@@ -417,6 +432,7 @@ class MainWindow(QMainWindow):
         self._filter(self.filter.text())
         self.map.load(self.document)
         self.map.show_labels(self.name_check.isChecked())
+        self.profile.set_document()
         self.color_map()
         if self.selected and (self.selected[0], self.selected[1].upper()) in self.nodes:
             self.select(*self.selected)
@@ -438,6 +454,8 @@ class MainWindow(QMainWindow):
             self.map.centerOn(view[1])
         else:
             self.show_properties()
+            if self.profile.path:
+                self.profile.show_path(quiet=True)
         self._title()
 
     # ---- selection and properties
@@ -705,12 +723,33 @@ class MainWindow(QMainWindow):
         menu.exec(self.tree.viewport().mapToGlobal(position))
 
     # ---- simulation
-    def start_run(self):
+    def run_script(self):
+        if self.process or not self.loaded():
+            return
+        dialog = forms.ScriptDialog(self, self.script)
+        done = dialog.exec()
+        self.script = dialog.edit.toPlainText()
+        if done:
+            self.start_run(self.script)
+
+    def start_run(self, script=None):
         if self.process or not self.loaded():
             return
         try:
-            self.pending = Run(self.document)
-        except OSError as error:
+            if script is not None:
+                barrels = network.barrels_without_drain(self.document)
+                if barrels:
+                    raise ValueError("PySWMM can crash on a rain barrel without a drain line. Open "
+                                     f"and confirm the form of {', '.join(barrels)} first.")
+                faulty = network.storage_fault(self.document)
+                if faulty and not forms.ask(
+                        self, TITLE, "The engine inside PySWMM computes wrong depths and outflows "
+                        f"for these storage units: {', '.join(faulty[:8])}. The engine of this fork "
+                        "is corrected.\n\nRun with PySWMM anyway? Dynamic wave routing avoids the "
+                        "error."):
+                    return
+            self.pending = Run(self.document, script)
+        except (OSError, ValueError) as error:
             QMessageBox.warning(self, TITLE, str(error))
             return
         self.ran_index = self.undo.index()
@@ -768,6 +807,9 @@ class MainWindow(QMainWindow):
             self.say("The simulation was stopped; earlier results are kept")
             return
         report = run.rpt.read_text(errors="replace") if run.rpt.is_file() else ""
+        if run.script and output:
+            line = "*" * 28
+            report += f"\n\n  {line}\n  Output of the control script\n  {line}\n\n{output}\n"
         self.show_report(report or output)
         try:
             if word != "ok" or code:
@@ -815,6 +857,7 @@ class MainWindow(QMainWindow):
                              if results else 0)
         self.slider.blockSignals(False)
         self.graph.set_results(results)
+        self.profile.redraw()
         section, name = self.selected or ("RAINGAGES", "")
         self.table.show_object(results, KIND_OF.get(section), name)
         self.color_map()
@@ -845,6 +888,8 @@ class MainWindow(QMainWindow):
         else:
             self.moment.setText("no results")
         self.map.set_colors(colors, scales)
+        if self.profile.path:
+            self.profile.show_period(self.slider.value())
 
     def _play(self, on):
         self.play.setText("Pause" if on else "Play")
@@ -885,6 +930,66 @@ class MainWindow(QMainWindow):
             self.report.setTextCursor(cursor)
             cursor.setPosition(self.report.document().findBlockByNumber(line).position())
             self.report.setTextCursor(cursor)
+
+    # ---- network
+    def trace(self, upstream):
+        if not self.selected:
+            self.say("Select a node or a link first")
+            return
+        try:
+            found, area = network.trace(self.document, *self.selected, upstream)
+        except ValueError as error:
+            self.say(f"Not marked: {error}")
+            return
+        self.map.mark(found)
+        self.tabs.setCurrentIndex(0)
+        counts = [sum(s in group for s, _ in found) for group in
+                  (schema.NODES, schema.LINKS, schema.SUBCATCHMENTS)]
+        unit = "ha" if objects.is_si(self.document) else "ac"
+        self.say(f"{'Upstream' if upstream else 'Downstream'} of {self.selected[1]}: {counts[0]} "
+                 f"nodes, {counts[1]} links" +
+                 (f", {counts[2]} subcatchments with {area:.5g} {unit}" if upstream else ""))
+
+    def compare_dialog(self):
+        if not self.loaded():
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Compare with", self.settings.value("folder", ""),
+                                              "SWMM input (*.inp);;All files (*)")
+        if path:
+            try:
+                changes = network.compare(Document.open(path), self.document)
+            except OSError as error:
+                QMessageBox.warning(self, TITLE, str(error))
+                return
+            forms.CompareDialog(self, Path(path).name, changes).exec()
+
+    def gis_dialog(self):
+        if not self.loaded():
+            return
+        dialog = forms.GisDialog(self, self.settings.value("crs", gis.DEFAULT_CRS))
+        if not dialog.exec():
+            return
+        kind, crs = dialog.kind.currentIndex(), dialog.crs.text().strip()
+        if kind == 2:
+            path, _ = QFileDialog.getSaveFileName(self, "Web map", "model.html", "Web page (*.html)")
+        else:
+            path = QFileDialog.getExistingDirectory(self, "Folder for the files")
+        if not path:
+            return
+        results = None if self.outdated else self.results
+        try:
+            if kind == 2:
+                gis.export_web_map(self.document, path, crs, results)
+            else:
+                files = (gis.export_geojson if kind else gis.export_shapefiles)(
+                    self.document, path, crs, results)
+                if not files:
+                    raise ValueError("the model has no coordinates")
+            self.settings.setValue("crs", crs)
+            self.say(f"Saved {path}" + ("; without results, because they are older than the model"
+                                        if self.outdated else ""))
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Export for GIS", str(error))
 
     # ---- window
     def about(self):
@@ -939,6 +1044,26 @@ def self_test(app, window, model, folder):
         window._jump(window.jump.findText("Outfall Loading Summary"))
         app.processEvents()
         window.grab().save(str(folder / "report.png"))
+        network_graph = network.graph(window.document)
+        ends = next((a, b) for a in network_graph for b in network_graph
+                    if a != b and network.nx.has_path(network_graph, a, b))
+        window.profile.start.setCurrentText(ends[0])
+        window.profile.end.setCurrentText(ends[1])
+        assert window.profile.show_path(), "no profile"
+        window.tabs.setCurrentWidget(window.profile)
+        for _ in range(20):
+            app.processEvents()
+        window.grab().save(str(folder / "profile.png"))
+        for suffix in ("pdf", "csv"):
+            window.profile.write(folder / f"profile.{suffix}")
+        gis.export_web_map(window.document, folder / "map.html", gis.DEFAULT_CRS, window.results)
+        assert gis.export_geojson(window.document, folder, gis.DEFAULT_CRS, window.results)
+        assert gis.export_shapefiles(window.document, folder, gis.DEFAULT_CRS, window.results)
+        window.start_run(TEMPLATE)
+        while window.process:
+            app.processEvents()
+        assert window.results and "end" in window.report.toPlainText(), window.last_error
+        report["pyswmm"] = window.continuity
         report.update(ok=True, periods=len(window.results.times), continuity=window.continuity,
                       peak_node_inflow=float(window.graph.series[0].values.max()))
     except Exception as error:

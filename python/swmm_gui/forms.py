@@ -2,10 +2,10 @@
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QFontDatabase, QKeySequence
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-                               QPushButton, QRadioButton, QScrollArea, QStyledItemDelegate,
+                               QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QStyledItemDelegate,
                                QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from . import data, objects, schema
@@ -1018,3 +1018,124 @@ DATA_FORMS = {"TIMESERIES": SeriesForm, "CURVES": CurveForm, "PATTERNS": Pattern
 
 def ask(parent, title, text):
     return QMessageBox.question(parent, title, text) == QMessageBox.Yes
+
+
+# ---- comparison, GIS export, control script
+
+class CompareDialog(QDialog):
+    def __init__(self, parent, name, changes):
+        super().__init__(parent)
+        self.setWindowTitle(f"Changes from {name} to the open model")
+        self.resize(1000, 560)
+        self.changes = changes
+        titles = ("Section", "Object", "Change", f"In {name}", "In the open model")
+        self.table = QTableWidget(len(changes), 5)
+        self.table.setHorizontalHeaderLabels(titles)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        for r, change in enumerate(changes):
+            for c, text in enumerate(change):
+                self.table.setItem(r, c, QTableWidgetItem(text))
+        for c, width in enumerate((140, 130, 80, 310)):
+            self.table.setColumnWidth(c, width)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        save = buttons.addButton("Export CSV…", QDialogButtonBox.ActionRole)
+        save.clicked.connect(self.export)
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(f"{len(changes)} differences. Layout and comments do not count."))
+        layout.addWidget(self.table)
+        layout.addWidget(buttons)
+
+    def write(self, path):
+        import csv
+
+        with open(path, "w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.writer(f)
+            writer.writerow(["section", "object", "change", "before", "after"])
+            writer.writerows(self.changes)
+
+    def export(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Export", "changes.csv", "Data table (*.csv)")
+        if path:
+            try:
+                self.write(path)
+            except OSError as error:
+                QMessageBox.warning(self, "Export", str(error))
+
+
+class GisDialog(QDialog):
+    KINDS = ("Shapefiles, coordinates of the model", "GeoJSON, WGS 84", "Web map (one HTML page)")
+
+    def __init__(self, parent, crs):
+        super().__init__(parent)
+        self.setWindowTitle("Export for GIS")
+        self.kind, self.crs = QComboBox(), QLineEdit(crs)
+        self.kind.addItems(self.KINDS)
+        note = QLabel("The coordinate system is not stored in a SWMM model: enter the one that the "
+                      "coordinates are in, for example EPSG:3765 for HTRS96/TM. Peaks are included "
+                      "if there are results. The web map loads its background from OpenStreetMap.")
+        note.setWordWrap(True)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout = QFormLayout(self)
+        layout.addRow("Format", self.kind)
+        layout.addRow("Coordinate system", self.crs)
+        layout.addRow(note)
+        layout.addRow(buttons)
+
+
+class ScriptDialog(QDialog):
+    """Editor for the script of a run that PySWMM controls."""
+
+    def __init__(self, parent, text):
+        super().__init__(parent)
+        self.setWindowTitle("Run with Python control (PySWMM)")
+        self.resize(780, 620)
+        self.edit = QPlainTextEdit(text)
+        self.edit.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        self.edit.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.problem = QLabel("This run uses the engine inside PySWMM (EPA 5.2.4), not the engine "
+                              "of this fork. The script has the same rights as you: run only "
+                              "scripts that you trust.")
+        self.problem.setWordWrap(True)
+        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        for name, slot in (("Open…", self.open), ("Save…", self.save), ("Run", self.run)):
+            role = QDialogButtonBox.AcceptRole if name == "Run" else QDialogButtonBox.ActionRole
+            button = buttons.addButton(name, role)
+            button.setAutoDefault(False)
+            if name != "Run":
+                button.clicked.connect(lambda *_, s=slot: s())
+        buttons.accepted.connect(self.run)
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.edit)
+        layout.addWidget(self.problem)
+        layout.addWidget(buttons)
+
+    def open(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Open script", "", "Python (*.py)")
+        if path:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    self.edit.setPlainText(f.read())
+            except (OSError, UnicodeDecodeError) as error:
+                self.problem.setText(str(error))
+
+    def save(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Save script", "control.py", "Python (*.py)")
+        if path:
+            try:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(self.edit.toPlainText())
+            except OSError as error:
+                self.problem.setText(str(error))
+
+    def run(self):
+        try:
+            compile(self.edit.toPlainText(), "control script", "exec")
+        except SyntaxError as error:
+            self.problem.setText(f"Line {error.lineno}: {error.msg}")
+            return
+        self.accept()

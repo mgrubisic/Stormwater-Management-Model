@@ -19,6 +19,11 @@ PyInstaller.__main__.run([
     f"--add-data={engine}:bin", f"--add-data={here / 'models'}:models",
     "--hidden-import=matplotlib.backends.backend_pdf",
     "--hidden-import=matplotlib.backends.backend_svg",
-    "--exclude-module=tkinter", "--exclude-module=pandas", "--exclude-module=scipy",
+    f"--add-data={here / 'swmm_gui' / 'basemap.html'}:swmm_gui",
+    "--collect-data=swmmio", "--collect-all=swmm", "--collect-all=pyswmm",
+    "--copy-metadata=pyswmm", "--copy-metadata=swmm-toolkit", "--copy-metadata=swmmio",
+    "--exclude-module=tkinter", "--exclude-module=scipy", "--exclude-module=pyarrow",
+    "--exclude-module=pkg_resources", "--exclude-module=setuptools", "--exclude-module=pytest",
+    "--exclude-module=pyswmm.tests", "--exclude-module=swmmio.tests",
     "--exclude-module=IPython", "--exclude-module=PyQt5", "--exclude-module=PyQt6",
 ])

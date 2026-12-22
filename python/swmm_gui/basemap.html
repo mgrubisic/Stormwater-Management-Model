@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>SWMM model</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+body { margin: 0; font-family: sans-serif; }
+#map { position: absolute; top: 0; bottom: 0; width: 100%; }
+caption { font-weight: bold; text-align: left; }
+td { padding: 1px 6px 1px 0; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>
+let conduits, nodes;
+// INSERT GEOJSON HERE
+const map = new maplibregl.Map({
+	container: 'map',
+	zoom: 14,
+	// INSERT MAP CENTER HERE
+	style: {version: 8, sources: {osm: {type: 'raster', tileSize: 256,
+		tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], maxzoom: 19,
+		attribution: '&copy; OpenStreetMap contributors'}},
+		layers: [{id: 'osm', type: 'raster', source: 'osm', paint: {'raster-saturation': -0.6}}]},
+});
+map.addControl(new maplibregl.NavigationControl());
+map.addControl(new maplibregl.ScaleControl());
+map.on('load', () => {
+	// INSERT BBOX HERE
+	map.addSource('links', {type: 'geojson', data: conduits});
+	map.addSource('nodes', {type: 'geojson', data: nodes});
+	const share = ['coalesce', ['get', 'peak_share'], 0];
+	map.addLayer({id: 'links', type: 'line', source: 'links', paint: {
+		'line-color': ['interpolate', ['linear'], share, 0, '#440154', 0.25, '#3b528b',
+			0.5, '#21918c', 0.75, '#5ec962', 1, '#d9c400'],
+		'line-width': ['interpolate', ['linear'], share, 0, 2.5, 1, 7]}});
+	map.addLayer({id: 'nodes', type: 'circle', source: 'nodes', paint: {'circle-radius': 4.5,
+		'circle-color': ['case', ['>', ['coalesce', ['get', 'peak_flooding'], 0], 0],
+			'#D55E00', '#0072B2'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 1}});
+	map.on('click', e => {
+		const p = e.point;
+		const found = map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]],
+			{layers: ['nodes', 'links']})[0];
+		if (!found) return;
+		const table = document.createElement('table');
+		table.createCaption().textContent = found.properties.Name;
+		for (const [key, value] of Object.entries(found.properties)) {
+			if (key === 'peak_share' || key === 'Name') continue;
+			const row = table.insertRow();
+			row.insertCell().textContent = key;
+			row.insertCell().textContent =
+				typeof value === 'number' ? Number(value.toPrecision(6)) : value;
+		}
+		new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(table).addTo(map);
+	});
+});
+</script>
+</body>
+</html>

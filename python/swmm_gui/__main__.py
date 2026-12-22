@@ -21,6 +21,10 @@ def main():
         from swmm_gui.runner import worker
 
         return worker(*sys.argv[2:6])
+    if sys.argv[1:2] == ["--worker-pyswmm"]:
+        from swmm_gui.runner import worker_pyswmm
+
+        return worker_pyswmm(*sys.argv[2:7])
     from swmm_gui.app import run
 
     return run(sys.argv)

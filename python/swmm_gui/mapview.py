@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QGraphicsItem, QGraphicsPathItem, QGraphicsPolygo
 from .schema import GAGES, LINKS, NODES, SUBCATCHMENTS
 
 NODE, LINK, AREA, GAGE = QColor("#1f4e79"), QColor("#4a6fa5"), QColor("#8fb996"), QColor("#b5651d")
-SELECTED = QColor("#e4007c")
+SELECTED, MARKED = QColor("#e4007c"), QColor("#ff8c00")
 NO_VALUE = QColor("#b0b0b0")
 PALETTE = [QColor(*c) for c in pg.colormap.get("viridis").getLookupTable(nPts=256)[:, :3]]
 
@@ -95,7 +95,7 @@ class MapView(QGraphicsView):
         self.viewport().setCursor(Qt.ArrowCursor)
         self.scale(1, -1)
         self.items_by_key, self.labels = {}, []
-        self.colors, self.current = {}, None
+        self.colors, self.current, self.marked = {}, None, set()
         self.not_drawn = 0
         self.legend = Legend(self)
         self._pressed, self._fitted = None, False
@@ -108,6 +108,7 @@ class MapView(QGraphicsView):
     def load(self, document):
         self.scene().clear()
         self.items_by_key, self.labels, self.colors, self.current = {}, [], {}, None
+        self.marked = set()
         self.not_drawn = 0
         self._points, self._ends, self._sketch = [], [], None
         self._handles, self._drag = [], None
@@ -227,8 +228,8 @@ class MapView(QGraphicsView):
         value = self.colors.get(key)
         if section in LINKS:
             pen = QPen(value or LINK, 4 if chosen or value else 2)
-            if chosen:
-                pen = QPen(SELECTED, 5)
+            if chosen or key in self.marked:
+                pen = QPen(SELECTED if chosen else MARKED, 5)
             if section != "CONDUITS":
                 pen.setStyle(Qt.DashLine)
         else:
@@ -237,7 +238,8 @@ class MapView(QGraphicsView):
             if section == "SUBCATCHMENTS":
                 fill.setAlpha(190 if value else 70)
             item.setBrush(fill)
-            pen = QPen(SELECTED if chosen else base.darker(130), 3 if chosen else 1)
+            pen = QPen(SELECTED if chosen else MARKED if key in self.marked else base.darker(130),
+                       3 if chosen or key in self.marked else 1)
         pen.setCosmetic(True)
         item.setPen(pen)
 
@@ -253,6 +255,13 @@ class MapView(QGraphicsView):
         if item and not self.mapToScene(self.viewport().rect()).boundingRect().contains(
                 item.sceneBoundingRect().center()):
             self.centerOn(item)
+
+    def mark(self, keys):
+        """Emphasise the objects {(section, NAME)}; an empty set ends it."""
+        changed, self.marked = self.marked | set(keys), set(keys)
+        for key in changed:
+            if key in self.items_by_key:
+                self._style(key)
 
     def set_colors(self, colors, scales):
         """colors: {(section, NAME): QColor}"""
