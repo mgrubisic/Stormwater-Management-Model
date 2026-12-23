@@ -24,6 +24,7 @@ PyInstaller.__main__.run([
     "--copy-metadata=pyswmm", "--copy-metadata=swmm-toolkit", "--copy-metadata=swmmio",
     "--exclude-module=tkinter", "--exclude-module=scipy", "--exclude-module=pyarrow",
     "--exclude-module=pkg_resources", "--exclude-module=setuptools", "--exclude-module=pytest",
-    "--exclude-module=pyswmm.tests", "--exclude-module=swmmio.tests",
+    "--exclude-module=pyswmm.tests",
+    "--hidden-import=swmmio.tests.data",  # swmmio imports its test models at the start
     "--exclude-module=IPython", "--exclude-module=PyQt5", "--exclude-module=PyQt6",
 ])
